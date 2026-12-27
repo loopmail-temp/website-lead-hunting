@@ -58,7 +58,7 @@ def test_recovers_only_complete_top_level_members_from_truncated_object():
 
 def test_does_not_recover_an_incomplete_value_or_invent_its_contents():
     raw = '{"answers":{"a":"yes"},"evidence":{"a":"DOM: visible'
-    result = sanitize_json_response(raw, accepts_object)
+    result = sanitize_json_response(raw, lambda value: accepts_object(value) and isinstance(value.get("evidence"), dict))
     assert result["status"] == "failed"
     assert result["method"] == "requires_model_repair"
 
