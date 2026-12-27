@@ -46,8 +46,21 @@ def _design_cue_dimension(cue_id):
  if any(x in cue for x in ("hierarchy","composition")):return "visual_hierarchy_composition"
  if "visual_inconsistency" in cue:return "component_consistency"
  return None
+DATED_DESIGN_INDICATORS = {
+ "typography": ("decorative display font used for body", "inconsistent typographic hierarchy", "body text below 12px", "unreadably condensed body typography", "multiple conflicting font systems within the same role"),
+ "component_consistency": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "image-sliced navigation", "sprite-based navigation controls"),
+ "layout_conventions": ("table-based page layout", "fixed-width canvas without mobile reflow", "desktop-width layout scaled down on mobile"),
+ "color_visual_consistency": ("repeating bitmap texture", "tiled background texture", "skeuomorphic color-and-surface treatment", "beveled gradient surface system"),
+ "contemporary_presentation_patterns": ("skeuomorphic presentation", "beveled panel framing", "repeating bitmap texture", "image-sliced gallery framing", "fixed-width canvas without mobile reflow"),
+}
+
+def _dated_visual_indicator(cue, dimension, note):
+ """Require a specific dated visual convention, not a neutral measurement."""
+ norm = str(note or "").casefold()
+ return any(indicator in norm for indicator in DATED_DESIGN_INDICATORS.get(dimension, ()))
+
 def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
- """Apply identical dimension-specific proof requirements to modern and dated cues."""
+ """Apply symmetric dimension-specific proof and dated-visual-indicator requirements."""
  aliases={"header_navigation":("header","navigation","desktop_top","mobile_top","masthead","desktop controls","mobile controls"),
  "hero":("hero","banner"),"main_content":("main content","desktop content","mobile content","desktop sections","mobile sections",
  "desktop section","mobile section","desktop_mid","mobile_mid","desktop_lower","mobile_lower","services","service cards","about"),
@@ -61,21 +74,24 @@ def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
   if not dn:continue
   side="modern" if cue in MODERN_DESIGN_CUE_DIMENSIONS else "dated"
   note=str(cue_evidence.get(cue) or ""); found=set()
-  for m in re.finditer(r"\bArea\s*:\s*([^;\n]+)",note,re.I):
+  for m in re.finditer(r"\\bArea\\s*:\\s*([^;\\n]+)",note,re.I):
    label=m.group(1).strip().casefold()
    for area,names in aliases.items():
     if any(n in label for n in names):found.add(area)
   norm=note.casefold()
   for area,names in aliases.items():
    if any(re.search(r"(?<![a-z0-9_])"+re.escape(n)+r"(?![a-z0-9_])",norm) for n in names):found.add(area)
-  tagged=bool(re.search(r"\d+(?:\.\d+)?",note) and (re.search(r"\bMeasurement\s*:",note,re.I) or any(t in note.casefold() for t in DESIGN_DIMENSION_PROPERTIES[dn])))
+  tagged=bool(re.search(r"\\d+(?:\\.\\d+)?",note) and (re.search(r"\\bMeasurement\\s*:",note,re.I) or any(t in norm for t in DESIGN_DIMENSION_PROPERTIES[dn])))
   dim=dims.get(dn) or {}
   obs=[o for o in dim.get("observations") or [] if isinstance(o.get("measurements"),dict) and o["measurements"]]
   tokens=DESIGN_DIMENSION_PROPERTIES[dn]
   relevant=[o for o in obs if any(t in " ".join(str(k).casefold() for k in o["measurements"]) for t in tokens)]
-  if tagged and found and dim.get("status")=="evidence_available" and relevant:
+  indicator_ok = side != "dated" or _dated_visual_indicator(cue, dn, note)
+  if tagged and found and dim.get("status")=="evidence_available" and relevant and indicator_ok:
    supported[side].append(cue);sd[side].add(dn);areas[side].update(found)
-  else:rejected.append({"cue_id":cue,"side":side,"dimension":dn,"reason":"missing_dimension_specific_area_measurement_evidence"})
+  else:
+   reason = "missing_dated_visual_indicator" if side=="dated" and not indicator_ok else "missing_dimension_specific_area_measurement_evidence"
+   rejected.append({"cue_id":cue,"side":side,"dimension":dn,"reason":reason})
  def enough(side):return len(supported[side])>=3 and len(sd[side])>=3 and len(areas[side])>=2 and covered>=4
  return {"modern_status":"sufficient" if enough("modern") else "insufficient","dated_status":"sufficient" if enough("dated") else "insufficient",
  "modern_supporting_cue_ids":supported["modern"],"dated_supporting_cue_ids":supported["dated"],
