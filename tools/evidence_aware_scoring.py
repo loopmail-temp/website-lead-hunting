@@ -46,6 +46,18 @@ def _design_cue_dimension(cue_id):
  if any(x in cue for x in ("hierarchy","composition")):return "visual_hierarchy_composition"
  if "visual_inconsistency" in cue:return "component_consistency"
  return None
+# Neutral consistency, typography, palette, and spacing measurements do not
+# establish that a design is contemporary. These allowlisted patterns are
+# deliberately specific and must be named in the evidence note for the
+# corresponding measured dimension.
+MODERN_DESIGN_INDICATORS = {
+ "visual_hierarchy_composition": ("asymmetric editorial grid", "fluid typographic scale using clamp", "responsive type scale using clamp"),
+ "typography": ("variable font", "variable font axes", "fluid typography using clamp"),
+ "component_consistency": ("token-driven component variants", "shared design tokens with interactive states", "design-token-driven component system"),
+ "layout_conventions": ("container queries", "container-query-driven reflow", "fluid grid with breakpoint-specific reflow"),
+ "color_visual_consistency": ("oklch", "oklab", "color-mix(", "wide-gamut color"),
+ "contemporary_presentation_patterns": ("art-directed responsive imagery", "layered full-bleed editorial composition", "scroll-driven animation", "responsive editorial grid"),
+}
 DATED_DESIGN_INDICATORS = {
  "typography": ("decorative display font used for body", "inconsistent typographic hierarchy", "body text below 12px", "unreadably condensed body typography", "multiple conflicting font systems within the same role"),
  "component_consistency": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "image-sliced navigation", "sprite-based navigation controls"),
@@ -53,6 +65,11 @@ DATED_DESIGN_INDICATORS = {
  "color_visual_consistency": ("repeating bitmap texture", "tiled background texture", "skeuomorphic color-and-surface treatment", "beveled gradient surface system"),
  "contemporary_presentation_patterns": ("skeuomorphic presentation", "beveled panel framing", "repeating bitmap texture", "image-sliced gallery framing", "fixed-width canvas without mobile reflow"),
 }
+
+def _modern_visual_indicator(cue, dimension, note):
+ """Require an explicit contemporary pattern; consistency metrics alone are neutral."""
+ norm = str(note or "").casefold()
+ return any(indicator in norm for indicator in MODERN_DESIGN_INDICATORS.get(dimension, ()))
 
 def _dated_visual_indicator(cue, dimension, note):
  """Require a specific dated visual convention, not a neutral measurement."""
@@ -86,11 +103,14 @@ def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
   obs=[o for o in dim.get("observations") or [] if isinstance(o.get("measurements"),dict) and o["measurements"]]
   tokens=DESIGN_DIMENSION_PROPERTIES[dn]
   relevant=[o for o in obs if any(t in " ".join(str(k).casefold() for k in o["measurements"]) for t in tokens)]
-  indicator_ok = side != "dated" or _dated_visual_indicator(cue, dn, note)
+  indicator_ok = (_modern_visual_indicator(cue, dn, note) if side=="modern"
+                  else _dated_visual_indicator(cue, dn, note))
   if tagged and found and dim.get("status")=="evidence_available" and relevant and indicator_ok:
    supported[side].append(cue);sd[side].add(dn);areas[side].update(found)
   else:
-   reason = "missing_dated_visual_indicator" if side=="dated" and not indicator_ok else "missing_dimension_specific_area_measurement_evidence"
+   reason = ("missing_modern_visual_indicator" if side=="modern" and not indicator_ok
+             else "missing_dated_visual_indicator" if side=="dated" and not indicator_ok
+             else "missing_dimension_specific_area_measurement_evidence")
    rejected.append({"cue_id":cue,"side":side,"dimension":dn,"reason":reason})
  def enough(side):return len(supported[side])>=3 and len(sd[side])>=3 and len(areas[side])>=2 and covered>=4
  return {"modern_status":"sufficient" if enough("modern") else "insufficient","dated_status":"sufficient" if enough("dated") else "insufficient",
