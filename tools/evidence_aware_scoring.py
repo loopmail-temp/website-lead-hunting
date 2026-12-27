@@ -132,11 +132,11 @@ def _design_narrative_consistency(cue_answers, justification):
                 and str(value).strip().casefold() == "no"]
     text = str(justification or "").casefold()
     denies_dated = bool(re.search(
-        r"\\b(no|not|without|absence of|lack of)\\b[^.\\n]{0,100}\\b(dated|legacy|outdated|old-fashioned)\\b"
-        r"|\\b(no|not)\\s+(dated|legacy|outdated)\\s+(design\\s+)?(cues|patterns|conventions)\\b",
+        r"\b(no|not|without|absence of|lack of)\b[^.\n]{0,100}\b(dated|legacy|outdated|old-fashioned)\b"
+        r"|\b(no|not)\s+(dated|legacy|outdated)\s+(design\s+)?(cues|patterns|conventions)\b",
         text))
     affirms_dated = bool(re.search(
-        r"\\b(dated composition|dated convention|dated presentation|legacy pattern|outdated design|old-fashioned|skeuomorphic|beveled|image-sliced)\\b",
+        r"\b(dated composition|dated convention|dated presentation|legacy pattern|outdated design|old-fashioned|skeuomorphic|beveled|image-sliced)\b",
         text))
     conflict = bool((dated_yes and denies_dated) or (dated_no and affirms_dated))
     return {
