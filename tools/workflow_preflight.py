@@ -106,7 +106,7 @@ def run_preflight(root: Path, manifest_path: Path, profile: str | None = None) -
                 record(f"test_file:{relative}", False, str(exc))
         if existing and len(existing) == len(test_files):
             command = [sys.executable, "-m", "pytest", "-q", *existing]
-            completed = subprocess.run(command, cwd=root, text=True, capture_output=True, check=False)
+            test_env = os.environ.copy()\n            tools_path = str(root / "tools")\n            existing_pythonpath = test_env.get("PYTHONPATH", "")\n            test_env["PYTHONPATH"] = tools_path + (os.pathsep + existing_pythonpath if existing_pythonpath else "")\n            completed = subprocess.run(command, cwd=root, env=test_env, text=True, capture_output=True, check=False)
             detail = (completed.stdout + completed.stderr).strip()[-6000:]
             record("targeted_tests", completed.returncode == 0, detail or f"exit={completed.returncode}")
 
