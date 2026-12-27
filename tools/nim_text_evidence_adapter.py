@@ -1134,6 +1134,18 @@ def _safe_http_error_details(exc: HTTPError) -> dict:
     return details
 
 
+def _safe_exception_summary(exc: Exception) -> str:
+    """Return a bounded exception hint with common secrets and query strings redacted."""
+    value = str(exc or "").replace("\\r", " ").replace("\\n", " ")
+    value = re.sub(r"(?i)(bearer\\s+)[^\\s,;]+", r"\\1[redacted]", value)
+    value = re.sub(r"(?i)(api[_-]?key|token|secret|password)(\\s*[:=]\\s*)[^\\s,;]+",
+                   r"\\1\\2[redacted]", value)
+    value = re.sub(r"https?://[^\\s?]+\\?[^\\s]+", "[url-with-query-redacted]", value)
+    value = re.sub(r"(?i)(authorization|cookie)(\\s*[:=]\\s*)[^,;]+",
+                   r"\\1\\2[redacted]", value)
+    return value[:240]
+
+
 def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                state: dict | None = None, assets: dict | None = None,
                request_kind: str = "primary_assessment") -> tuple[dict, str]:
