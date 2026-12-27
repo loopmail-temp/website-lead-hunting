@@ -515,7 +515,7 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
             else:
                 design["evidence_confidence"] = "high" if severity == "none" else validation["dated_evidence_confidence"]
                 design["evidence_gate"] = {"status":"passed",
-                    "basis":("calibrated_modern_evidence" if severity=="none" and calibrated_modern and validation["modern_status"] != "sufficient" else "symmetric_dimension_specific_modern_evidence" if severity=="none" else "strong_dated_pattern_with_corroboration" if validation["weak_dated_corroborator_count"] else "single_strong_dated_pattern"),
+                    "basis":("calibrated_modern_evidence" if severity=="none" and calibrated_modern and validation["modern_status"] != "sufficient" else "symmetric_dimension_specific_modern_evidence" if severity=="none" else "multiple_independent_strong_dated_patterns" if validation["dated_evidence_root_count"] > 1 else "strong_dated_pattern_with_corroboration" if validation["weak_dated_corroborator_count"] else "single_strong_dated_pattern"),
                     "supporting_cue_ids":validation["modern_supporting_cue_ids"] if severity=="none" else validation["dated_supporting_cue_ids"],
                     "reconciliation":validation}
 
