@@ -83,7 +83,7 @@ def _dated_visual_indicator(cue, dimension, note):
 
 DATED_INDICATOR_FAMILIES = {
     "skeuomorphic_surface": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "skeuomorphic color-and-surface treatment", "beveled gradient surface system", "beveled panel framing", "skeuomorphic presentation"),
-    "legacy_image_navigation": ("image-sliced navigation", "sprite-based navigation controls", "image-based dropdown arrows"),
+    "legacy_image_navigation": ("image-sliced navigation", "sprite-based navigation controls", "sprite-based dropdown arrows", "image-based dropdown arrows"),
     "rigid_nonresponsive_layout": ("table-based page layout", "fixed-width canvas without mobile reflow", "desktop-width layout scaled down on mobile"),
     "legacy_typography": ("decorative display font used for body", "inconsistent typographic hierarchy", "body text below 12px", "unreadably condensed body typography", "multiple conflicting font systems within the same role"),
     "bitmap_texture": ("repeating bitmap texture", "tiled background texture", "image-sliced gallery framing"),
