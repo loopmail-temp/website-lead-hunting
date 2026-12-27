@@ -1,8 +1,4 @@
-"""Conservative JSON recovery for structured NIM responses.
-
-Recovery may preserve complete top-level members from a truncated object, but
-never closes or fabricates an incomplete value and never supplies missing keys.
-"""
+"""Conservative JSON recovery for structured NIM responses."""
 from __future__ import annotations
 
 import json
@@ -20,7 +16,7 @@ def _candidate_objects(text: str):
         if in_string:
             if escaped:
                 escaped = False
-            elif char == "\\\\":
+            elif char == "\\":
                 escaped = True
             elif char == '"':
                 in_string = False
@@ -55,7 +51,7 @@ def extract_valid_json(text: str, predicate: Callable[[dict], bool]) -> dict | N
 
 def _recover_complete_members(text: str, predicate: Callable[[dict], bool]) -> dict | None:
     """Recover only fully decoded top-level key/value pairs before truncation."""
-    candidate = text.lstrip("\\ufeff").strip()
+    candidate = text.lstrip("\ufeff").strip()
     if not candidate.startswith("{"):
         return None
     decoder = json.JSONDecoder()
@@ -111,10 +107,10 @@ def sanitize_json_response(text: str, predicate: Callable[[dict], bool]) -> dict
     if not isinstance(text, str) or not text.strip():
         return {"status": "failed", "method": "empty_response", "text": ""}
     original = text
-    candidate = text.lstrip("\\ufeff").strip()
+    candidate = text.lstrip("\ufeff").strip()
     fence = chr(96) * 3
-    candidate = re.sub(r"^\\s*" + re.escape(fence) + r"(?:json)?\\s*", "", candidate, flags=re.I)
-    candidate = re.sub(r"\\s*" + re.escape(fence) + r"\\s*$", "", candidate)
+    candidate = re.sub(r"^\s*" + re.escape(fence) + r"(?:json)?\s*", "", candidate, flags=re.I)
+    candidate = re.sub(r"\s*" + re.escape(fence) + r"\s*$", "", candidate)
 
     direct = extract_valid_json(candidate, predicate)
     if direct is not None and len(list(_candidate_objects(candidate))) == 1:
@@ -126,7 +122,7 @@ def sanitize_json_response(text: str, predicate: Callable[[dict], bool]) -> dict
             "value": direct,
         }
 
-    punctuation_fixed = re.sub(r",\\s*([}\\]])", r"\\1", candidate)
+    punctuation_fixed = re.sub(r",\s*([}\]])", r"\1", candidate)
     value = extract_valid_json(punctuation_fixed, predicate)
     if value is not None and len(list(_candidate_objects(punctuation_fixed))) == 1:
         return {
