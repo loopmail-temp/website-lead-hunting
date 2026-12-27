@@ -67,7 +67,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         })
         design = replicate["factors"]["design_freshness"]
         self.assertEqual(design["state"], "assessed")
-        self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
+        self.assertEqual(design["evidence_gate"]["basis"], "symmetric_dimension_specific_modern_evidence")
 
     def test_text_only_modern_evidence_accepts_measured_multi_area_viewport_notes(self):
         cues = {
@@ -106,7 +106,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         design = replicate["factors"]["design_freshness"]
         self.assertEqual(design["state"], "assessed")
         self.assertEqual(design["severity"], "none")
-        self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
+        self.assertEqual(design["evidence_gate"]["basis"], "symmetric_dimension_specific_modern_evidence")
 
     def test_clean_design_stays_uncertain_when_modern_evidence_is_too_thin(self):
         cues = {"modern_hierarchy_coherent": "yes", "modern_typography_coherent": "yes"}
@@ -514,7 +514,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
         design = replicate["factors"]["design_freshness"]
         self.assertEqual(design["state"], "assessed")
-        self.assertEqual(design["evidence_gate"]["basis"], "six_dimension_modern_evidence")
+        self.assertEqual(design["evidence_gate"]["basis"], "symmetric_dimension_specific_modern_evidence")
 
 
     def test_factor_weights_remain_external_and_unchanged(self):
