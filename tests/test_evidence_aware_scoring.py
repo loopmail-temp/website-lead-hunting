@@ -44,9 +44,9 @@ class EvidenceAwareScoringTests(unittest.TestCase):
             "modern_component_system_consistent": "yes",
         }
         evidence = {
-            "modern_hierarchy_coherent": "Area: homepage hero; Measurement: heading/body ratio 2.4 and 32px section gap.",
-            "modern_typography_coherent": "Area: services section; Measurement: Inter 700/400, 1.5 line-height, 42px/16px hierarchy.",
-            "modern_component_system_consistent": "Area: navigation and service cards; Measurement: repeated 8px radius and 16px padding.",
+            "modern_hierarchy_coherent": "Area: homepage hero; Measurement: asymmetric editorial grid, heading/body ratio 2.4 and 32px section gap.",
+            "modern_typography_coherent": "Area: services section; Measurement: variable font axes, Inter 700/400, 1.5 line-height, 42px/16px hierarchy.",
+            "modern_component_system_consistent": "Area: navigation and service cards; Measurement: token-driven component variants with shared interactive states, 8px radius and 16px padding.",
         }
         dimensions = {
             "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"heading_body_ratio": 2.4}}]},
@@ -69,7 +69,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(design["state"], "assessed")
         self.assertEqual(design["evidence_gate"]["basis"], "symmetric_dimension_specific_modern_evidence")
 
-    def test_text_only_modern_evidence_accepts_measured_multi_area_viewport_notes(self):
+    def test_text_only_generic_modern_measurements_do_not_establish_clean_design(self):
         cues = {
             "modern_hierarchy_coherent": "yes",
             "modern_typography_coherent": "yes",
@@ -104,9 +104,10 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                      "cue_answers": cues, "cue_evidence": evidence}
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
         design = replicate["factors"]["design_freshness"]
-        self.assertEqual(design["state"], "assessed")
-        self.assertEqual(design["severity"], "none")
-        self.assertEqual(design["evidence_gate"]["basis"], "symmetric_dimension_specific_modern_evidence")
+        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["evidence_gate"]["reason"], "no_affirmative_modern_design_evidence")
+        rejected = design["evidence_gate"]["reconciliation"]["rejected_cues"]
+        self.assertTrue(all(item["reason"] == "missing_modern_visual_indicator" for item in rejected))
 
     def test_clean_design_stays_uncertain_when_modern_evidence_is_too_thin(self):
         cues = {"modern_hierarchy_coherent": "yes", "modern_typography_coherent": "yes"}
@@ -492,16 +493,16 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         apply_evidence_gates([replicate], {}, interaction)
         self.assertEqual(replicate["factors"]["interactions"]["state"], "uncertain")
 
-    def test_descriptive_desktop_area_labels_support_measured_design_cues(self):
+    def test_descriptive_area_labels_and_generic_metrics_do_not_prove_modernity(self):
         cues = {
             "modern_hierarchy_coherent": "yes",
             "modern_component_system_consistent": "yes",
             "modern_presentation_coherent": "yes",
         }
         evidence = {
-            "modern_hierarchy_coherent": "Area: desktop content; Measurement: H1 22px and body 16px.",
-            "modern_component_system_consistent": "Area: desktop controls; Measurement: 27 controls, 4 navigation links, 15px padding.",
-            "modern_presentation_coherent": "Area: desktop sections; Measurement: 5 semantic sections with 20px padding.",
+            "modern_hierarchy_coherent": "Area: desktop content; Measurement: H1 22px and body 16px with a 1.375 ratio.",
+            "modern_component_system_consistent": "Area: desktop controls; Measurement: 27 controls, 4 navigation links, 15px padding, consistent flat styling.",
+            "modern_presentation_coherent": "Area: desktop sections; Measurement: 5 semantic sections with 20px padding and repeated geometry.",
         }
         dimensions = {
             "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"ratio": 1.375}}]},
@@ -513,8 +514,10 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                      "cue_answers": cues, "cue_evidence": evidence}
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
         design = replicate["factors"]["design_freshness"]
-        self.assertEqual(design["state"], "assessed")
-        self.assertEqual(design["evidence_gate"]["basis"], "symmetric_dimension_specific_modern_evidence")
+        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["evidence_gate"]["reason"], "no_affirmative_modern_design_evidence")
+        self.assertTrue(all(item["reason"] == "missing_modern_visual_indicator"
+                            for item in design["evidence_gate"]["reconciliation"]["rejected_cues"]))
 
 
     def test_factor_weights_remain_external_and_unchanged(self):
@@ -626,9 +629,9 @@ class EvidenceAwareScoringTests(unittest.TestCase):
     def test_contradictory_modern_and_dated_evidence_stays_uncertain(self):
         cues={"modern_typography_coherent":"yes","modern_component_system_consistent":"yes","modern_presentation_coherent":"yes",
         "legacy_typography_branding_desktop":"yes","legacy_navigation_controls_desktop":"yes","legacy_section_presentation_desktop":"yes"}
-        evidence={"modern_typography_coherent":"Area: header navigation; Measurement: font sizes 37px and 16px.",
-        "modern_component_system_consistent":"Area: service cards; Measurement: 8px radius and 16px padding.",
-        "modern_presentation_coherent":"Area: footer contact; Measurement: 6 semantic sections with 24px spacing.",
+        evidence={"modern_typography_coherent":"Area: header navigation; Measurement: variable font axes; font sizes 37px and 16px.",
+        "modern_component_system_consistent":"Area: service cards; Measurement: token-driven component variants with interactive states; 8px radius and 16px padding.",
+        "modern_presentation_coherent":"Area: footer contact; Measurement: layered full-bleed editorial composition across 6 semantic sections with 24px spacing.",
         "legacy_typography_branding_desktop":"Area: header navigation; Measurement: decorative display font used for body text; 14px body type.",
         "legacy_navigation_controls_desktop":"Area: header navigation; Measurement: image-sliced navigation controls with beveled treatment; 7 controls.",
         "legacy_section_presentation_desktop":"Area: main content; Measurement: skeuomorphic presentation with beveled panel framing across 6 sections."}
