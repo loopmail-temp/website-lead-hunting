@@ -68,7 +68,7 @@ def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
   norm=note.casefold()
   for area,names in aliases.items():
    if any(re.search(r"(?<![a-z0-9_])"+re.escape(n)+r"(?![a-z0-9_])",norm) for n in names):found.add(area)
-  tagged=bool(re.search(r"\bArea\s*:",note,re.I) and re.search(r"\bMeasurement\s*:",note,re.I) and re.search(r"\d+(?:\.\d+)?",note))
+  tagged=bool(re.search(r"\bMeasurement\s*:",note,re.I) and re.search(r"\d+(?:\.\d+)?",note))
   dim=dims.get(dn) or {}
   obs=[o for o in dim.get("observations") or [] if isinstance(o.get("measurements"),dict) and o["measurements"]]
   tokens=DESIGN_DIMENSION_PROPERTIES[dn]
@@ -340,9 +340,16 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
         if design and design.get("state") == "assessed":
             severity = design.get("severity")
             validation = _design_evidence_validation(cue_answers, cue_evidence, derived_signals)
-            modern_ok = validation["modern_status"] == "sufficient"
+            visual_validation = derived_signals.get("image_informed_visual_validation") or {}
+            paired_visual = (visual_validation.get("status") in {"validated", "paired_visual_reference_validated"}
+                             and visual_validation.get("image_payloads_sent") is True
+                             and bool(visual_validation.get("reference_id")))
+            calibrated_modern = (paired_visual
+                and (derived_signals.get("measured_design_style") or {}).get("calibration", {}).get("status") == "validated"
+                and (derived_signals.get("measured_design_style") or {}).get("affirmative_modern_evidence", {}).get("status") == "sufficient")
+            modern_ok = validation["modern_status"] == "sufficient" or calibrated_modern
             dated_ok = validation["dated_status"] == "sufficient"
-            if modern_ok and dated_ok:
+            if validation["modern_supporting_cue_ids"] and validation["dated_supporting_cue_ids"]:
                 _uncertain(design, "contradictory_modern_and_dated_design_evidence",
                     "Independent modern and dated claims both meet the same dimension-specific evidence threshold. The evidence conflicts; retain uncertainty rather than selecting the side with more affirmative cues.")
                 design["evidence_gate"]["reconciliation"] = validation
@@ -358,7 +365,7 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 design["evidence_gate"]["reconciliation"] = validation
             else:
                 design["evidence_gate"] = {"status":"passed",
-                    "basis":"symmetric_dimension_specific_modern_evidence" if severity=="none" else "symmetric_dimension_specific_dated_evidence",
+                    "basis":("calibrated_modern_evidence" if severity=="none" and calibrated_modern and validation["modern_status"] != "sufficient" else "symmetric_dimension_specific_modern_evidence" if severity=="none" else "symmetric_dimension_specific_dated_evidence"),
                     "supporting_cue_ids":validation["modern_supporting_cue_ids"] if severity=="none" else validation["dated_supporting_cue_ids"],
                     "reconciliation":validation}
 
