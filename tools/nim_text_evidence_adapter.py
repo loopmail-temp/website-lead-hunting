@@ -1135,14 +1135,16 @@ def _safe_http_error_details(exc: HTTPError) -> dict:
 
 
 def _safe_exception_summary(exc: Exception) -> str:
-    """Return a bounded exception hint with common secrets and query strings redacted."""
-    value = str(exc or "").replace("\\r", " ").replace("\\n", " ")
-    value = re.sub(r"(?i)(bearer\\s+)[^\\s,;]+", r"\\1[redacted]", value)
-    value = re.sub(r"(?i)(api[_-]?key|token|secret|password)(\\s*[:=]\\s*)[^\\s,;]+",
-                   r"\\1\\2[redacted]", value)
-    value = re.sub(r"https?://[^\\s?]+\\?[^\\s]+", "[url-with-query-redacted]", value)
-    value = re.sub(r"(?i)(authorization|cookie)(\\s*[:=]\\s*)[^,;]+",
-                   r"\\1\\2[redacted]", value)
+    """Return a bounded exception hint with common secrets and URLs redacted."""
+    value = str(exc or "").replace("\r", " ").replace("\n", " ")
+    value = re.sub(r"https?://\S+", "[url-redacted]", value)
+    for label in ("bearer ", "token=", "api_key=", "api-key=", "secret=", "password="):
+        lower = value.casefold()
+        start = lower.find(label)
+        while start >= 0:
+            value = value[:start] + label + "[redacted]" + value[start + len(label):].split()[0].split(";")[0]
+            lower = value.casefold()
+            start = lower.find(label, start + len(label) + 10)
     return value[:240]
 
 
@@ -1180,6 +1182,8 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                               "model": payload.get("model") or TEXT_MODEL,
                               "prompt_tokens": (payload.get("usage") or {}).get("prompt_tokens"),
                               "completion_tokens": (payload.get("usage") or {}).get("completion_tokens"),
+                              "response_chars": len(str(((payload.get("choices") or [{}])[0].get("message") or {}).get("content") or "")),
+                              "finish_reason": (payload.get("choices") or [{}])[0].get("finish_reason"),
                               "image_count": len(image_names), "attempt": attempt + 1}), flush=True)
             break
         except HTTPError as exc:
@@ -1230,6 +1234,8 @@ def _parse_json(text: str, predicate) -> dict:
     sanitized = sanitize_json_response(text, predicate)
     if sanitized["status"] == "recovered":
         print(json.dumps({"event": "nim_json_sanitized", "method": sanitized["method"],
+                          "partial": bool(sanitized.get("partial")),
+                          "recovered_top_level_fields": sorted(sanitized["value"].keys())[:40],
                           "original_chars": len(text), "sanitized_chars": len(sanitized["text"])}), flush=True)
         return sanitized["value"]
     if sanitized["status"] == "valid":
@@ -1260,7 +1266,10 @@ def _parse_json(text: str, predicate) -> dict:
                               "reason": "repaired_response_not_valid_json_or_schema"}), flush=True)
         except Exception as exc:
             print(json.dumps({"event": "nim_json_repair_failed",
-                              "error_type": type(exc).__name__}), flush=True)
+                              "error_type": type(exc).__name__,
+                              "error_summary": _safe_exception_summary(exc),
+                              "original_chars": len(text),
+                              "repair_prompt_chars": len(repair_prompt)}), flush=True)
     raise ValueError("NVIDIA NIM response could not be recovered as the required JSON object.")
 
 
