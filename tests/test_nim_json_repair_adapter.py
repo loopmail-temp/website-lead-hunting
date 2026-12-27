@@ -28,7 +28,7 @@ def test_actual_adapter_recovers_complete_members_without_model_repair(monkeypat
     original = (
         '{"answers":{"mobile_navigation":"yes"},'
         '"evidence":{"mobile_navigation":'
-        '"DOM: Services disclosure exposes the nested panel."'
+        '"DOM: Services disclosure exposes the nested panel."}'
     )
     expected = {
         "answers": {"mobile_navigation": "yes"},
