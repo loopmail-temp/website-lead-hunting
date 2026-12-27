@@ -118,6 +118,37 @@ def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
  "modern_supporting_dimensions":sorted(sd["modern"]),"dated_supporting_dimensions":sorted(sd["dated"]),
  "modern_named_areas":sorted(areas["modern"]),"dated_named_areas":sorted(areas["dated"]),
  "dimensions_with_evidence":covered,"rejected_cues":rejected}
+def _design_narrative_consistency(cue_answers, justification):
+    """Detect direct disagreement between structured design-age cues and the written rationale."""
+    dated_ids = (
+        "overall_visual_age_desktop", "overall_visual_age_mobile",
+        "multiple_areas_dated_desktop", "multiple_areas_dated_mobile",
+    )
+    dated_yes = [key for key, value in cue_answers.items()
+                 if (key.startswith("legacy_") or key in dated_ids)
+                 and str(value).strip().casefold() == "yes"]
+    dated_no = [key for key, value in cue_answers.items()
+                if (key.startswith("legacy_") or key in dated_ids)
+                and str(value).strip().casefold() == "no"]
+    text = str(justification or "").casefold()
+    denies_dated = bool(re.search(
+        r"\\b(no|not|without|absence of|lack of)\\b[^.\\n]{0,100}\\b(dated|legacy|outdated|old-fashioned)\\b"
+        r"|\\b(no|not)\\s+(dated|legacy|outdated)\\s+(design\\s+)?(cues|patterns|conventions)\\b",
+        text))
+    affirms_dated = bool(re.search(
+        r"\\b(dated composition|dated convention|dated presentation|legacy pattern|outdated design|old-fashioned|skeuomorphic|beveled|image-sliced)\\b",
+        text))
+    conflict = bool((dated_yes and denies_dated) or (dated_no and affirms_dated))
+    return {
+        "status": "contradictory" if conflict else "consistent_or_unresolved",
+        "reason": "narrative_structured_cue_conflict" if conflict else None,
+        "structured_dated_yes": dated_yes,
+        "structured_dated_no": dated_no,
+        "narrative_denies_dated_patterns": denies_dated,
+        "narrative_affirms_dated_patterns": affirms_dated,
+    }
+
+
 def _modern_design_evidence(cue_answers,cue_evidence,derived_signals):
  result=_design_evidence_validation(cue_answers,cue_evidence,derived_signals)
  return {"status":result["modern_status"],"supporting_cue_ids":result["modern_supporting_cue_ids"],
@@ -376,6 +407,8 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
         if design and design.get("state") == "assessed":
             severity = design.get("severity")
             validation = _design_evidence_validation(cue_answers, cue_evidence, derived_signals)
+            consistency = _design_narrative_consistency(
+                cue_answers, replicate.get("design_freshness_justification"))
             visual_validation = derived_signals.get("image_informed_visual_validation") or {}
             paired_visual = (visual_validation.get("status") in {"validated", "paired_visual_reference_validated"}
                              and visual_validation.get("image_payloads_sent") is True
@@ -383,12 +416,21 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
             calibrated_modern = (paired_visual
                 and (derived_signals.get("measured_design_style") or {}).get("calibration", {}).get("status") == "validated"
                 and (derived_signals.get("measured_design_style") or {}).get("affirmative_modern_evidence", {}).get("status") == "sufficient")
+            if consistency["status"] == "contradictory":
+                validation["modern_status"] = "insufficient"
+                validation["dated_status"] = "insufficient"
+                calibrated_modern = False
             modern_ok = validation["modern_status"] == "sufficient" or calibrated_modern
             dated_ok = validation["dated_status"] == "sufficient"
-            if validation["modern_supporting_cue_ids"] and validation["dated_supporting_cue_ids"]:
+            if consistency["status"] == "contradictory":
+                _uncertain(design, "narrative_structured_cue_conflict",
+                    "Structured dated-design cue answers conflict with the written design-age explanation. Neither representation may override the other; retain uncertainty.")
+                design["evidence_gate"]["reconciliation"] = {
+                    **validation, "narrative_consistency": consistency}
+            elif validation["modern_supporting_cue_ids"] and validation["dated_supporting_cue_ids"]:
                 _uncertain(design, "contradictory_modern_and_dated_design_evidence",
                     "Independent modern and dated claims both meet the same dimension-specific evidence threshold. The evidence conflicts; retain uncertainty rather than selecting the side with more affirmative cues.")
-                design["evidence_gate"]["reconciliation"] = validation
+                design["evidence_gate"]["reconciliation"] = {**validation, "narrative_consistency": consistency}
             elif severity == "none" and not modern_ok:
                 _uncertain(design, "no_affirmative_modern_design_evidence",
                     "A clean result requires at least three dimension-specific modern cues across three dimensions and two named areas, with measured evidence in at least four dimensions. Inventory coverage alone is not proof of modernity.")
