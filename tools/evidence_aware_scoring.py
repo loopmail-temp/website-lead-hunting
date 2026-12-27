@@ -60,7 +60,7 @@ MODERN_DESIGN_INDICATORS = {
 }
 DATED_DESIGN_INDICATORS = {
  "typography": ("decorative display font used for body", "inconsistent typographic hierarchy", "body text below 12px", "unreadably condensed body typography", "multiple conflicting font systems within the same role"),
- "component_consistency": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "image-sliced navigation", "sprite-based navigation controls"),
+ "component_consistency": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "image-sliced navigation", "sprite-based navigation controls", "image-based dropdown arrows"),
  "layout_conventions": ("table-based page layout", "fixed-width canvas without mobile reflow", "desktop-width layout scaled down on mobile"),
  "color_visual_consistency": ("repeating bitmap texture", "tiled background texture", "skeuomorphic color-and-surface treatment", "beveled gradient surface system"),
  "contemporary_presentation_patterns": ("skeuomorphic presentation", "beveled panel framing", "repeating bitmap texture", "image-sliced gallery framing", "fixed-width canvas without mobile reflow"),
