@@ -749,9 +749,9 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         design = replicate["factors"]["design_freshness"]
         reconciliation = design["evidence_gate"]["reconciliation"]
         self.assertEqual(reconciliation["dated_supporting_cue_ids"],
-                         ["legacy_navigation_controls_desktop"])
+                         ["legacy_navigation_controls_desktop", "legacy_section_presentation_desktop"])
         self.assertEqual(reconciliation["dated_supporting_dimensions"],
-                         ["component_consistency"])
+                         ["component_consistency", "contemporary_presentation_patterns"])
         self.assertEqual(design["state"], "assessed")
         self.assertEqual(design["severity"], "severe")
         self.assertTrue(replicate["evidence_coverage"]["score_eligible"])
