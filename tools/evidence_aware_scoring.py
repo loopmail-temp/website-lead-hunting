@@ -74,14 +74,14 @@ def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
   if not dn:continue
   side="modern" if cue in MODERN_DESIGN_CUE_DIMENSIONS else "dated"
   note=str(cue_evidence.get(cue) or ""); found=set()
-  for m in re.finditer(r"\\bArea\\s*:\\s*([^;\\n]+)",note,re.I):
+  for m in re.finditer(r"\bArea\s*:\s*([^;\n]+)",note,re.I):
    label=m.group(1).strip().casefold()
    for area,names in aliases.items():
     if any(n in label for n in names):found.add(area)
   norm=note.casefold()
   for area,names in aliases.items():
    if any(re.search(r"(?<![a-z0-9_])"+re.escape(n)+r"(?![a-z0-9_])",norm) for n in names):found.add(area)
-  tagged=bool(re.search(r"\\d+(?:\\.\\d+)?",note) and (re.search(r"\\bMeasurement\\s*:",note,re.I) or any(t in norm for t in DESIGN_DIMENSION_PROPERTIES[dn])))
+  tagged=bool(re.search(r"\d+(?:\.\d+)?",note) and (re.search(r"\bMeasurement\s*:",note,re.I) or any(t in norm for t in DESIGN_DIMENSION_PROPERTIES[dn])))
   dim=dims.get(dn) or {}
   obs=[o for o in dim.get("observations") or [] if isinstance(o.get("measurements"),dict) and o["measurements"]]
   tokens=DESIGN_DIMENSION_PROPERTIES[dn]
