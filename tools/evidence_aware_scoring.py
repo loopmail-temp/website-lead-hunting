@@ -26,7 +26,7 @@ def _uncertain(factor: dict, reason: str, detail: str) -> None:
 
 DESIGN_DIMENSION_PROPERTIES = {
  "visual_hierarchy_composition":("heading","body","ratio","position","box","gap","spacing"),
- "typography":("font","line_height","line-height","weight","letter","text_transform","font_size"),
+ "typography":("font","line_height","line-height","weight","letter","text_transform","font_size","uppercase"),
  "component_consistency":("control","style","signature","border","radius","padding","shadow","card","button"),
  "layout_conventions":("viewport","width","overflow","scale","breakpoint","grid","flex","layout"),
  "color_visual_consistency":("color","contrast","background","foreground","palette","border_color"),
@@ -68,7 +68,7 @@ def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
   norm=note.casefold()
   for area,names in aliases.items():
    if any(re.search(r"(?<![a-z0-9_])"+re.escape(n)+r"(?![a-z0-9_])",norm) for n in names):found.add(area)
-  tagged=bool(re.search(r"\bMeasurement\s*:",note,re.I) and re.search(r"\d+(?:\.\d+)?",note))
+  tagged=bool(re.search(r"\d+(?:\.\d+)?",note) and (re.search(r"\bMeasurement\s*:",note,re.I) or any(t in note.casefold() for t in DESIGN_DIMENSION_PROPERTIES[dn])))
   dim=dims.get(dn) or {}
   obs=[o for o in dim.get("observations") or [] if isinstance(o.get("measurements"),dict) and o["measurements"]]
   tokens=DESIGN_DIMENSION_PROPERTIES[dn]
