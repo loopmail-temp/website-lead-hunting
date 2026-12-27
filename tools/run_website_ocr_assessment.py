@@ -691,6 +691,14 @@ def main():
         elif hero_text_packet.get("status")=="captioned":
             cue_answers["no_hero_image"]="no"
             cue_evidence["no_hero_image"]="A prominent first-viewport image was cropped and captioned locally; see hero_visual_evidence for subject captions, OCR, and rendered geometry. No image bytes were sent to NIM."
+        # Resolve a clean composition only when paired desktop panel captions
+        # independently share at least two specific subject terms. Low overlap is
+        # not evidence of fragmentation; leave ambiguous or vague panels NOT_VISIBLE.
+        composition = hero_imagery_evidence.classify_hero_composition_from_captions(hero_text_packet)
+        current_composition = str(cue_answers.get("hero_composition_fragmented", "")).strip().casefold()
+        if composition.get("status") == "no" and current_composition in {"", "not_visible", "unknown"}:
+            cue_answers["hero_composition_fragmented"] = "no"
+            cue_evidence["hero_composition_fragmented"] = composition["evidence"]
         # Stock-photo provenance cannot be established by OCR/DOM or captions.
         # Keep it explicitly unassessed instead of allowing a text-only guess to
         # block an otherwise evidence-complete hero-presence/relevance judgment.
