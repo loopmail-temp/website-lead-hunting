@@ -975,14 +975,14 @@ def compact_evidence_packet(packet: dict) -> dict:
                 "bounds_px": crop.get("bounds_px"),
                 "ocr_word_count": crop.get("ocr_word_count", 0),
                 "ocr_mean_confidence": crop.get("ocr_mean_confidence", 0),
-                "ocr_text": str(crop.get("ocr_text") or "")[:600],
+                "ocr_text": str(crop.get("ocr_text") or "")[:300],
             })
         compact_views[view_name] = {
             "dimensions_px": view.get("dimensions_px"),
-            "ocr_text": str(view.get("ocr_text") or "")[:4500],
+            "ocr_text": str(view.get("ocr_text") or "")[:2200],
             "ocr_word_count": view.get("ocr_word_count"),
             "ocr_mean_confidence": view.get("ocr_mean_confidence"),
-            "ocr_words": selected[:72],
+            "ocr_words": selected[:48],
             "regional_crop_count": view.get("regional_crop_count", 0),
             "regional_crops": regional_crops,
             "typography": {key: typography.get(key) for key in (
@@ -998,16 +998,16 @@ def compact_evidence_packet(packet: dict) -> dict:
     scalar_fields = ("title", "url", "viewport", "document", "http_status", "body_background")
     for viewport, snapshot in (packet.get("browser_dom_ground_truth") or {}).items():
         item = {key: snapshot.get(key) for key in scalar_fields if key in snapshot}
-        item["body_text"] = str(snapshot.get("body_text") or "")[:9000]
-        item["footer_text"] = str(snapshot.get("footer_text") or "")[:4000]
+        item["body_text"] = str(snapshot.get("body_text") or "")[:5000]
+        item["footer_text"] = str(snapshot.get("footer_text") or "")[:2000]
         item["text_blocks"] = [
             {key: block.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "lineHeight", "fontWeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "padding", "margin", "clientWidth")}
-            for block in (snapshot.get("text_blocks") or [])[:100] if isinstance(block, dict)]
+            for block in (snapshot.get("text_blocks") or [])[:55] if isinstance(block, dict)]
         for key in ("image_count", "loaded_image_count", "failed_image_count"):
             item[key] = snapshot.get(key)
         item["headings"] = [
             {key: heading.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "fontWeight", "lineHeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "parentStyle")}
-            for heading in (snapshot.get("headings") or [])[:40] if isinstance(heading, dict)]
+            for heading in (snapshot.get("headings") or [])[:24] if isinstance(heading, dict)]
         item["navs"] = [
             {"text": nav.get("text"), "box": nav.get("box"), "fontFamily":nav.get("fontFamily"), "fontSize":nav.get("fontSize"), "color":nav.get("color"), "background":nav.get("background"), "border":nav.get("border"), "borderRadius":nav.get("borderRadius"), "boxShadow":nav.get("boxShadow"),
              "links": [{"text": link.get("text"), "box": link.get("box")}
@@ -1015,16 +1015,16 @@ def compact_evidence_packet(packet: dict) -> dict:
             for nav in (snapshot.get("navs") or [])[:4] if isinstance(nav, dict)]
         item["links"] = [
             {key: link.get(key) for key in ("tag", "text", "type", "box", "fontSize", "fontFamily", "fontWeight", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "padding", "cursor", "disabled", "ariaExpanded")}
-            for link in (snapshot.get("links") or [])[:40] if isinstance(link, dict)]
+            for link in (snapshot.get("links") or [])[:24] if isinstance(link, dict)]
         item["images"] = [
             {key: image.get(key) for key in ("alt", "src", "naturalWidth", "naturalHeight", "rendered", "objectFit", "loading", "complete")}
-            for image in (snapshot.get("images") or [])[:40] if isinstance(image, dict)]
+            for image in (snapshot.get("images") or [])[:24] if isinstance(image, dict)]
         item["css_background_images"] = [
             {key: bg.get(key) for key in ("tag", "className", "backgroundSize", "box")}
-            for bg in (snapshot.get("css_background_images") or [])[:30] if isinstance(bg, dict)]
+            for bg in (snapshot.get("css_background_images") or [])[:18] if isinstance(bg, dict)]
         item["sections"] = [
             {key: section.get(key) for key in ("tag", "id", "className", "text", "box", "fontSize", "fontFamily", "color", "background", "border", "borderRadius", "boxShadow", "padding", "margin")}
-            for section in (snapshot.get("sections") or [])[:30] if isinstance(section, dict)]
+            for section in (snapshot.get("sections") or [])[:18] if isinstance(section, dict)]
         item["videos"] = [
             {key: video.get(key) for key in ("box", "width", "height", "hasSource")}
             for video in (snapshot.get("videos") or [])[:6] if isinstance(video, dict)]
