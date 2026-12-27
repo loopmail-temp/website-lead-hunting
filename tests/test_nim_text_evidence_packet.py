@@ -26,3 +26,34 @@ def test_compact_packet_keeps_factor_evidence_bridge_as_top_level_prompt_evidenc
     assert packet["factor_evidence_bridge"]["interactions"]["outcome_classification"]["inconclusive_timeout_count"] == 3
     assert packet["interaction_functional_audit"]["outcome_classification"]["verified_failure_count"] == 1
     assert packet["image_payloads_sent_to_nim"] is False
+
+
+def test_compaction_preserves_all_twelve_view_ids_with_bounded_ocr_payload():
+    view_ids = (
+        "desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
+        "mobile_top", "mobile_mid", "mobile_lower", "mobile_bottom",
+        "desktop_scroll_sequence", "mobile_scroll_sequence",
+        "desktop_bottom_text_detail", "mobile_bottom_text_detail",
+    )
+    packet = compact_evidence_packet({
+        "views": {
+            name: {
+                "dimensions_px": [1440, 4000],
+                "ocr_text": "evidence " * 900,
+                "ocr_words": [],
+                "regional_crops": [
+                    {"crop_id": "header_navigation", "bounds_px": [0, 0, 1440, 500],
+                     "ocr_text": "regional evidence " * 100, "ocr_word_count": 100,
+                     "ocr_mean_confidence": 90}
+                ],
+            } for name in view_ids
+        },
+        "browser_dom_ground_truth": {},
+        "capture_view_inventory": list(view_ids),
+    })
+    assert tuple(packet["views"]) == view_ids
+    assert packet["capture_view_inventory"] == list(view_ids)
+    assert all(len(view["ocr_text"]) <= 2200 for view in packet["views"].values())
+    assert all(len(view["regional_crops"][0]["ocr_text"]) <= 300
+               for view in packet["views"].values())
+    assert packet["image_payloads_sent_to_nim"] is False
