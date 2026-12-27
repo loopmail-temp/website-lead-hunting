@@ -572,14 +572,15 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertNotIn("interactions", replicate["factors"])
 
 
-    def test_dated_design_requires_dimension_specific_evidence(self):
-        cues={"legacy_typography_branding_desktop":"yes","legacy_navigation_controls_desktop":"yes","legacy_section_presentation_desktop":"yes"}
-        evidence={"legacy_typography_branding_desktop":"Area: header navigation; Measurement: 7 uppercase links and 37px H1.",
-        "legacy_navigation_controls_desktop":"Area: header navigation; Measurement: 7 controls and 5 style signatures.",
-        "legacy_section_presentation_desktop":"Area: main content; Measurement: 6 sections with repeated backgrounds."}
-        dims={"typography":{"status":"evidence_available","observations":[{"measurements":{"font_sizes_px":[37,16]}}]},
-        "component_consistency":{"status":"evidence_available","observations":[{"measurements":{"control_count":7,"style_signature_count":5}}]},
-        "contemporary_presentation_patterns":{"status":"evidence_available","observations":[{"measurements":{"section_count":6}}]},
+    def test_dated_design_requires_specific_visual_indicators_and_measurements(self):
+        cues={"legacy_typography_branding_desktop":"yes", "legacy_navigation_controls_desktop":"yes", "legacy_section_presentation_desktop":"yes"}
+        evidence={
+        "legacy_typography_branding_desktop":"Area: header navigation; Measurement: decorative display font used for body text; 14px body type.",
+        "legacy_navigation_controls_desktop":"Area: header navigation; Measurement: image-sliced navigation controls with bevel treatment; 6 controls.",
+        "legacy_section_presentation_desktop":"Area: main content; Measurement: skeuomorphic presentation with beveled panel framing across 5 service panels."}
+        dims={"typography":{"status":"evidence_available","observations":[{"measurements":{"font_sizes_px":[14,16],"font_families":["Decorative Display","Arial"]}}]},
+        "component_consistency":{"status":"evidence_available","observations":[{"measurements":{"control_count":6,"style_signature_count":5}}]},
+        "contemporary_presentation_patterns":{"status":"evidence_available","observations":[{"measurements":{"section_count":5,"panel_count":5}}]},
         "layout_conventions":{"status":"evidence_available","observations":[{"measurements":{"viewport_width":1440}}]}}
         r={"replicate":1,"factors":self.factors(),"cue_answers":cues,"cue_evidence":evidence}
         r["factors"]["design_freshness"]["severity"]="severe"
@@ -587,6 +588,33 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(r["factors"]["design_freshness"]["state"],"assessed")
         self.assertEqual(r["factors"]["design_freshness"]["evidence_gate"]["basis"],"symmetric_dimension_specific_dated_evidence")
 
+    def test_neutral_style_and_accessibility_measurements_do_not_establish_dated_design(self):
+        cues={"legacy_typography_branding_desktop":"yes", "legacy_navigation_controls_desktop":"yes", "legacy_section_presentation_desktop":"yes", "legacy_color_surface_desktop":"yes", "visual_inconsistency_desktop":"yes"}
+        evidence={
+        "legacy_typography_branding_desktop":"Area: hero heading; Measurement: 37px uppercase H1, Arial body text 16px.",
+        "legacy_navigation_controls_desktop":"Area: navigation; Measurement: 25 menu items, depth 3, 4 image-based controls.",
+        "legacy_section_presentation_desktop":"Area: services section; Measurement: 7 repeated service cards and 4 gallery images.",
+        "legacy_color_surface_desktop":"Area: navigation; Measurement: earth-tone palette rgb(131,83,30), 7 contrast failures below 4.5:1.",
+        "visual_inconsistency_desktop":"Area: navigation vs footer; Measurement: contrast ratios 4.62 and 1.05; different font sizes."}
+        dims={"typography":{"status":"evidence_available","observations":[{"measurements":{"font_sizes_px":[37,16],"font_families":["Arial","Mulish"]}}]},
+        "component_consistency":{"status":"evidence_available","observations":[{"measurements":{"control_count":25,"style_signature_count":9}}]},
+        "contemporary_presentation_patterns":{"status":"evidence_available","observations":[{"measurements":{"section_count":7,"rendered_images":4}}]},
+        "color_visual_consistency":{"status":"evidence_available","observations":[{"measurements":{"color_sample_count":20,"below_4_5_count":7}}]},
+        "visual_hierarchy_composition":{"status":"evidence_available","observations":[{"measurements":{"heading_body_font_size_ratio":2.3}}]}}
+        r={"replicate":1,"factors":self.factors(),"cue_answers":cues,"cue_evidence":evidence}
+        r["factors"]["design_freshness"]["severity"]="severe"
+        apply_evidence_gates([r],{"design_freshness_evidence":{"dimensions":dims}})
+        d=r["factors"]["design_freshness"]
+        self.assertEqual(d["state"],"uncertain")
+        self.assertEqual(d["evidence_gate"]["reason"],"dated_design_claim_not_grounded")
+        rejected=d["evidence_gate"]["reconciliation"]["rejected_cues"]
+        self.assertTrue(all(x["reason"]=="missing_dated_visual_indicator" for x in rejected))
+
+    def test_palette_contrast_and_nested_navigation_are_not_dated_indicators(self):
+        from evidence_aware_scoring import _dated_visual_indicator
+        self.assertFalse(_dated_visual_indicator("legacy_color_surface_desktop","color_visual_consistency","Earth-tone palette with contrast ratios below 4.5:1."))
+        self.assertFalse(_dated_visual_indicator("legacy_navigation_controls_mobile","component_consistency","Nested navigation depth 4, uppercase labels, and image-based menu icon."))
+        self.assertTrue(_dated_visual_indicator("legacy_navigation_controls_desktop","component_consistency","Image-sliced navigation controls with beveled glossy raised treatment."))
     def test_dated_claim_with_wrong_dimension_measurements_is_uncertain(self):
         r={"replicate":1,"factors":self.factors(),"cue_answers":{"legacy_typography_branding_desktop":"yes"},
         "cue_evidence":{"legacy_typography_branding_desktop":"Area: header navigation; Measurement: 7 uppercase links."}}
