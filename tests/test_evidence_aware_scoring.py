@@ -802,6 +802,52 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         )
 
 
+    def test_structured_dated_cues_conflicting_with_actual_run116_narrative_remain_uncertain(self):
+        cues = {
+            "overall_visual_age_desktop": "yes",
+            "legacy_typography_branding_desktop": "yes",
+            "legacy_navigation_controls_desktop": "yes",
+            "legacy_section_presentation_desktop": "yes",
+            "legacy_color_surface_desktop": "yes",
+            "multiple_areas_dated_desktop": "yes",
+        }
+        evidence = {
+            "legacy_typography_branding_desktop": "Area: hero; Measurement: 37px uppercase H1 and 17px uppercase navigation.",
+            "legacy_navigation_controls_desktop": "Area: header navigation; Measurement: 4 image-based dropdown arrows among 7 visible links.",
+            "legacy_section_presentation_desktop": "Area: services section; Measurement: 3 repeated image-overlay service blocks.",
+            "legacy_color_surface_desktop": "Area: navigation; Measurement: 135 color samples across 10 values.",
+        }
+        dimensions = {
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_sizes_px": [37, 17]}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"image_control_count": 4}}]},
+            "contemporary_presentation_patterns": {"status": "evidence_available", "observations": [{"measurements": {"section_count": 3}}]},
+            "color_visual_consistency": {"status": "evidence_available", "observations": [{"measurements": {"color_sample_count": 135}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(), "cue_answers": cues,
+                     "cue_evidence": evidence,
+                     "design_freshness_justification": (
+                         "Measured CSS shows coherent typography, consistent component styles, "
+                         "consistent color palette, and no dated structural patterns. "
+                         "No dated-design cues recur across two or more major areas.")}
+        replicate["factors"]["design_freshness"]["severity"] = "severe"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "uncertain")
+        self.assertIsNone(design["severity"])
+        self.assertEqual(design["evidence_gate"]["reason"], "narrative_structured_cue_conflict")
+        self.assertEqual(design["evidence_gate"]["reconciliation"]["narrative_consistency"]["status"], "contradictory")
+        self.assertFalse(replicate["evidence_coverage"]["score_eligible"])
+
+    def test_all_caps_and_repeated_image_overlay_blocks_are_not_dated_indicators(self):
+        from evidence_aware_scoring import _dated_visual_indicator
+        self.assertFalse(_dated_visual_indicator(
+            "legacy_typography_branding_desktop", "typography",
+            "Area: navigation; Measurement: 25 all-caps labels in 17px Mulish."))
+        self.assertFalse(_dated_visual_indicator(
+            "legacy_section_presentation_desktop", "contemporary_presentation_patterns",
+            "Area: services; Measurement: 3 repeated image-overlay service blocks with icon and text overlays."))
+
+
 if __name__ == "__main__":
     unittest.main()
 
