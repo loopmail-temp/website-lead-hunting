@@ -162,6 +162,29 @@ class HeroEvidenceTests(unittest.TestCase):
         self.assertIn("pool", result["shared_subject_terms"])
         self.assertIn("left-panel caption", result["evidence"])
 
+    def test_creative_stone_run108_panel_captions_resolve_shared_pool_anchor(self):
+        # Exact local BLIP captions emitted by Creative Stone Run 108.
+        packet = {"images": [{"viewport": "desktop", "captions": [
+            {"region": "whole", "caption": "a pool with a stone patio and a stone patio with a stone patio and a stone patio with a stone", "status": "complete"},
+            {"region": "left_panel", "caption": "a stone patio with a pool and a stone patio with a stone patio and a stone patio with a stone", "status": "complete"},
+            {"region": "right_panel", "caption": "a home with a pool and a large house in the background", "status": "complete"},
+        ]}]}
+        result = evidence.classify_hero_composition_from_captions(packet)
+        self.assertEqual(result["status"], "no")
+        self.assertEqual(result["basis"], "paired_panel_caption_concrete_scene_anchor")
+        self.assertEqual(result["shared_subject_terms"], ["pool"])
+        self.assertIn("left-panel caption", result["evidence"])
+        self.assertIn("right-panel caption", result["evidence"])
+
+    def test_composition_does_not_accept_shared_adjective_as_scene_anchor(self):
+        packet = {"images": [{"viewport": "desktop", "captions": [
+            {"region": "left_panel", "caption": "a stone patio with a garden", "status": "complete"},
+            {"region": "right_panel", "caption": "a stone wall beside a driveway", "status": "complete"},
+        ]}]}
+        result = evidence.classify_hero_composition_from_captions(packet)
+        self.assertEqual(result["status"], "not_visible")
+        self.assertNotIn("stone", result.get("shared_subject_terms", []))
+
     def test_composition_abstains_when_panel_captions_are_missing_or_vague(self):
         missing = {"images": [{"viewport": "desktop", "captions": [
             {"region": "whole", "caption": "a pool", "status": "complete"}]}]}
