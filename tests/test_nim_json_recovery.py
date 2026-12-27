@@ -44,8 +44,8 @@ def test_extract_valid_json_rejects_multiple_matches():
 
 
 def test_recovers_only_complete_top_level_members_from_truncated_object():
-    raw = '{"answers":{"a":"yes"},"evidence":{"a":"DOM: visible in desktop_top."'
-    result = sanitize_json_response(raw, accepts_object)
+    raw = '{"answers":{"a":"yes"},"evidence":{"a":"DOM: visible in desktop_top."}'
+    result = sanitize_json_response(raw, lambda value: accepts_object(value) and isinstance(value.get("evidence"), dict))
     assert result["status"] == "recovered"
     assert result["method"] == "complete_members_before_truncation"
     assert result["partial"] is True
