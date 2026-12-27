@@ -571,6 +571,51 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertNotIn("image_quality", replicate["factors"])
         self.assertNotIn("interactions", replicate["factors"])
 
+
+    def test_dated_design_requires_dimension_specific_evidence(self):
+        cues={"legacy_typography_branding_desktop":"yes","legacy_navigation_controls_desktop":"yes","legacy_section_presentation_desktop":"yes"}
+        evidence={"legacy_typography_branding_desktop":"Area: header navigation; Measurement: 7 uppercase links and 37px H1.",
+        "legacy_navigation_controls_desktop":"Area: header navigation; Measurement: 7 controls and 5 style signatures.",
+        "legacy_section_presentation_desktop":"Area: main content; Measurement: 6 sections with repeated backgrounds."}
+        dims={"typography":{"status":"evidence_available","observations":[{"measurements":{"font_sizes_px":[37,16]}}]},
+        "component_consistency":{"status":"evidence_available","observations":[{"measurements":{"control_count":7,"style_signature_count":5}}]},
+        "contemporary_presentation_patterns":{"status":"evidence_available","observations":[{"measurements":{"section_count":6}}]},
+        "layout_conventions":{"status":"evidence_available","observations":[{"measurements":{"viewport_width":1440}}]}}
+        r={"replicate":1,"factors":self.factors(),"cue_answers":cues,"cue_evidence":evidence}
+        r["factors"]["design_freshness"]["severity"]="severe"
+        apply_evidence_gates([r],{"design_freshness_evidence":{"dimensions":dims}})
+        self.assertEqual(r["factors"]["design_freshness"]["state"],"assessed")
+        self.assertEqual(r["factors"]["design_freshness"]["evidence_gate"]["basis"],"symmetric_dimension_specific_dated_evidence")
+
+    def test_dated_claim_with_wrong_dimension_measurements_is_uncertain(self):
+        r={"replicate":1,"factors":self.factors(),"cue_answers":{"legacy_typography_branding_desktop":"yes"},
+        "cue_evidence":{"legacy_typography_branding_desktop":"Area: header navigation; Measurement: 7 uppercase links."}}
+        r["factors"]["design_freshness"]["severity"]="severe"
+        dims={"typography":{"status":"evidence_available","observations":[{"measurements":{"section_count":6}}]}}
+        apply_evidence_gates([r],{"design_freshness_evidence":{"dimensions":dims}})
+        self.assertEqual(r["factors"]["design_freshness"]["state"],"uncertain")
+
+    def test_contradictory_modern_and_dated_evidence_stays_uncertain(self):
+        cues={"modern_typography_coherent":"yes","modern_component_system_consistent":"yes","modern_presentation_coherent":"yes",
+        "legacy_typography_branding_desktop":"yes","legacy_navigation_controls_desktop":"yes","legacy_section_presentation_desktop":"yes"}
+        evidence={"modern_typography_coherent":"Area: header navigation; Measurement: font sizes 37px and 16px.",
+        "modern_component_system_consistent":"Area: service cards; Measurement: 8px radius and 16px padding.",
+        "modern_presentation_coherent":"Area: footer contact; Measurement: 6 semantic sections with 24px spacing.",
+        "legacy_typography_branding_desktop":"Area: header navigation; Measurement: 7 uppercase links and 37px H1.",
+        "legacy_navigation_controls_desktop":"Area: header navigation; Measurement: 7 controls and 5 style signatures.",
+        "legacy_section_presentation_desktop":"Area: main content; Measurement: 6 sections with repeated backgrounds."}
+        dims={"typography":{"status":"evidence_available","observations":[{"measurements":{"font_sizes_px":[37,16]}}]},
+        "component_consistency":{"status":"evidence_available","observations":[{"measurements":{"control_count":7,"style_signature_count":5}}]},
+        "contemporary_presentation_patterns":{"status":"evidence_available","observations":[{"measurements":{"section_count":6}}]},
+        "visual_hierarchy_composition":{"status":"evidence_available","observations":[{"measurements":{"heading_body_font_size_ratio":2.3}}]}}
+        r={"replicate":1,"factors":self.factors(),"cue_answers":cues,"cue_evidence":evidence}
+        r["factors"]["design_freshness"]["severity"]="severe"
+        apply_evidence_gates([r],{"design_freshness_evidence":{"dimensions":dims}})
+        d=r["factors"]["design_freshness"]
+        self.assertEqual(d["state"],"uncertain")
+        self.assertEqual(d["evidence_gate"]["reason"],"contradictory_modern_and_dated_design_evidence")
+
+
 if __name__ == "__main__":
     unittest.main()
 

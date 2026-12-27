@@ -23,106 +23,70 @@ def _uncertain(factor: dict, reason: str, detail: str) -> None:
     factor["severity"] = None
     factor["evidence_gate"] = {"status": "blocked", "reason": reason, "detail": detail}
 
-MODERN_DESIGN_CUES = (
-    "modern_hierarchy_coherent", "modern_typography_coherent",
-    "modern_component_system_consistent", "modern_layout_responsive",
-    "modern_color_system_coherent", "modern_presentation_coherent",
-)
 
-def _modern_design_evidence(cue_answers: dict, cue_evidence: dict, derived_signals: dict) -> dict:
-    """Validate modern-design claims against measured evidence and named page areas.
-
-    Accept canonical Area/Measurement tags and equivalent explicit viewport or
-    element measurements from the text-only rubric. Generic claims remain invalid.
-    """
-    area_aliases = {
-        "header_navigation": ("header", "navigation", "desktop_top", "mobile_top", "masthead",
-                              "desktop controls", "mobile controls"),
-        "hero": ("hero", "banner"),
-        "main_content": ("main content", "desktop content", "mobile content",
-                        "desktop sections", "mobile sections", "desktop section",
-                        "mobile section", "desktop_mid", "mobile_mid", "desktop_lower",
-                        "mobile_lower", "services", "service cards", "about"),
-        "gallery_portfolio": ("gallery", "portfolio", "project gallery"),
-        "footer_contact": ("footer", "contact", "desktop_bottom", "mobile_bottom"),
-    }
-
-    def named_areas(note: str) -> set[str]:
-        found: set[str] = set()
-        for match in re.finditer(r"\bArea\s*:\s*([^;\n]+)", note, re.IGNORECASE):
-            label = match.group(1).strip().casefold()
-            for area, aliases in area_aliases.items():
-                if any(alias in label for alias in aliases):
-                    found.add(area)
-        normalized = note.casefold()
-        for area, aliases in area_aliases.items():
-            if any(re.search(r"(?<![a-z0-9_])" + re.escape(alias) + r"(?![a-z0-9_])",
-                             normalized) for alias in aliases):
-                found.add(area)
-        return found
-
-    def has_measurement(note: str) -> bool:
-        if re.search(r"\bMeasurement\s*:", note, re.IGNORECASE):
-            return bool(re.search(r"\d", note))
-        numeric = bool(re.search(r"\d+(?:\.\d+)?\s*(?:px|rem|em|%|:1|x)?\b", note, re.IGNORECASE))
-        measured_property = bool(re.search(
-            r"\b(font|size|line[- ]height|ratio|width|height|padding|margin|border|radius|"
-            r"contrast|spacing|controls|elements|sections|cards|links|colors|dimensions|"
-            r"style signatures|unstyled section)\b", note, re.IGNORECASE))
-        return numeric and measured_property
-
-    cue_dimension = {
-        "modern_hierarchy_coherent": "visual_hierarchy_composition",
-        "modern_typography_coherent": "typography",
-        "modern_component_system_consistent": "component_consistency",
-        "modern_layout_responsive": "layout_conventions",
-        "modern_color_system_coherent": "color_visual_consistency",
-        "modern_presentation_coherent": "contemporary_presentation_patterns",
-    }
-    supported = []
-    areas: set[str] = set()
-    supported_dimensions: set[str] = set()
-    inventory = derived_signals.get("design_freshness_evidence") or {}
-    dimensions = inventory.get("dimensions") or {}
-    for cue_id in MODERN_DESIGN_CUES:
-        if str(cue_answers.get(cue_id, "")).strip().casefold() != "yes":
-            continue
-        note = str(cue_evidence.get(cue_id) or "")
-        cue_areas = named_areas(note)
-        dimension_name = cue_dimension[cue_id]
-        dimension = dimensions.get(dimension_name) or {}
-        measured_observations = [
-            item for item in dimension.get("observations") or []
-            if isinstance(item.get("measurements"), dict) and item.get("measurements")
-        ]
-        # A cue is supported by its own named viewport/area plus an independent
-        # structured measurement from the corresponding current-run dimension.
-        if cue_areas and dimension.get("status") == "evidence_available" and measured_observations:
-            supported.append(cue_id)
-            supported_dimensions.add(dimension_name)
-            areas.update(cue_areas)
-    covered = sum(1 for item in dimensions.values() if item.get("status") == "evidence_available")
-    visual_validation = derived_signals.get("image_informed_visual_validation") or {}
-    image_informed = (
-        visual_validation.get("status") in {"validated", "paired_visual_reference_validated"}
-        and visual_validation.get("image_payloads_sent") is True
-        and bool(visual_validation.get("reference_id"))
-    )
-    # The active production path is intentionally text-only: rendered image
-    # pixels are analyzed locally, while NIM receives OCR/DOM/CV measurements.
-    # Requiring image bytes to be sent to NIM would make this evidence gate
-    # impossible to satisfy and would contradict the privacy/transport contract.
-    sufficient = (len(supported) >= 3 and len(supported_dimensions) >= 3
-                  and len(areas) >= 2 and covered >= 4)
-    return {"status": "sufficient" if sufficient else
-                        "insufficient_text_only_not_visual_validation" if not image_informed else "insufficient",
-            "supporting_cue_ids": supported, "supporting_dimensions": sorted(supported_dimensions),
-            "named_area_count": len(areas), "named_areas": sorted(areas),
-            "dimensions_with_evidence": covered, "required_cue_count": 3,
-            "required_named_area_count": 2, "required_dimension_count": 4,
-            "image_informed_validation": image_informed,
-            "image_informed_validation_status": visual_validation.get("status", "unavailable")}
-
+DESIGN_DIMENSION_PROPERTIES = {
+ "visual_hierarchy_composition":("heading","body","ratio","position","box","gap","spacing"),
+ "typography":("font","line_height","line-height","weight","letter","text_transform","font_size"),
+ "component_consistency":("control","style","signature","border","radius","padding","shadow","card","button"),
+ "layout_conventions":("viewport","width","overflow","scale","breakpoint","grid","flex","layout"),
+ "color_visual_consistency":("color","contrast","background","foreground","palette","border_color"),
+ "contemporary_presentation_patterns":("section","presentation","image","background","hero","gallery","surface")}
+MODERN_DESIGN_CUE_DIMENSIONS = {
+ "modern_hierarchy_coherent":"visual_hierarchy_composition","modern_typography_coherent":"typography",
+ "modern_component_system_consistent":"component_consistency","modern_layout_responsive":"layout_conventions",
+ "modern_color_system_coherent":"color_visual_consistency","modern_presentation_coherent":"contemporary_presentation_patterns"}
+def _design_cue_dimension(cue_id):
+ if cue_id in MODERN_DESIGN_CUE_DIMENSIONS:return MODERN_DESIGN_CUE_DIMENSIONS[cue_id]
+ cue=cue_id.casefold()
+ if any(x in cue for x in ("typography","branding","font")):return "typography"
+ if any(x in cue for x in ("navigation","control","component")):return "component_consistency"
+ if any(x in cue for x in ("layout","responsive","overflow")):return "layout_conventions"
+ if any(x in cue for x in ("color","surface")):return "color_visual_consistency"
+ if any(x in cue for x in ("section","presentation","background","hero")):return "contemporary_presentation_patterns"
+ if any(x in cue for x in ("hierarchy","composition")):return "visual_hierarchy_composition"
+ if "visual_inconsistency" in cue:return "component_consistency"
+ return None
+def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
+ """Apply identical dimension-specific proof requirements to modern and dated cues."""
+ aliases={"header_navigation":("header","navigation","desktop_top","mobile_top","masthead","desktop controls","mobile controls"),
+ "hero":("hero","banner"),"main_content":("main content","desktop content","mobile content","desktop sections","mobile sections",
+ "desktop section","mobile section","desktop_mid","mobile_mid","desktop_lower","mobile_lower","services","service cards","about"),
+ "gallery_portfolio":("gallery","portfolio","project gallery"),"footer_contact":("footer","contact","desktop_bottom","mobile_bottom")}
+ dims=(derived_signals.get("design_freshness_evidence") or {}).get("dimensions") or {}
+ covered=sum(1 for v in dims.values() if v.get("status")=="evidence_available")
+ supported={"modern":[],"dated":[]}; sd={"modern":set(),"dated":set()}; areas={"modern":set(),"dated":set()}; rejected=[]
+ for cue,answer in cue_answers.items():
+  if str(answer).strip().casefold()!="yes":continue
+  dn=_design_cue_dimension(cue)
+  if not dn:continue
+  side="modern" if cue in MODERN_DESIGN_CUE_DIMENSIONS else "dated"
+  note=str(cue_evidence.get(cue) or ""); found=set()
+  for m in re.finditer(r"\bArea\s*:\s*([^;\n]+)",note,re.I):
+   label=m.group(1).strip().casefold()
+   for area,names in aliases.items():
+    if any(n in label for n in names):found.add(area)
+  norm=note.casefold()
+  for area,names in aliases.items():
+   if any(re.search(r"(?<![a-z0-9_])"+re.escape(n)+r"(?![a-z0-9_])",norm) for n in names):found.add(area)
+  tagged=bool(re.search(r"\bArea\s*:",note,re.I) and re.search(r"\bMeasurement\s*:",note,re.I) and re.search(r"\d+(?:\.\d+)?",note))
+  dim=dims.get(dn) or {}
+  obs=[o for o in dim.get("observations") or [] if isinstance(o.get("measurements"),dict) and o["measurements"]]
+  tokens=DESIGN_DIMENSION_PROPERTIES[dn]
+  relevant=[o for o in obs if any(t in " ".join(str(k).casefold() for k in o["measurements"]) for t in tokens)]
+  if tagged and found and dim.get("status")=="evidence_available" and relevant:
+   supported[side].append(cue);sd[side].add(dn);areas[side].update(found)
+  else:rejected.append({"cue_id":cue,"side":side,"dimension":dn,"reason":"missing_dimension_specific_area_measurement_evidence"})
+ def enough(side):return len(supported[side])>=3 and len(sd[side])>=3 and len(areas[side])>=2 and covered>=4
+ return {"modern_status":"sufficient" if enough("modern") else "insufficient","dated_status":"sufficient" if enough("dated") else "insufficient",
+ "modern_supporting_cue_ids":supported["modern"],"dated_supporting_cue_ids":supported["dated"],
+ "modern_supporting_dimensions":sorted(sd["modern"]),"dated_supporting_dimensions":sorted(sd["dated"]),
+ "modern_named_areas":sorted(areas["modern"]),"dated_named_areas":sorted(areas["dated"]),
+ "dimensions_with_evidence":covered,"rejected_cues":rejected}
+def _modern_design_evidence(cue_answers,cue_evidence,derived_signals):
+ result=_design_evidence_validation(cue_answers,cue_evidence,derived_signals)
+ return {"status":result["modern_status"],"supporting_cue_ids":result["modern_supporting_cue_ids"],
+ "supporting_dimensions":result["modern_supporting_dimensions"],"named_area_count":len(result["modern_named_areas"]),
+ "named_areas":result["modern_named_areas"],"dimensions_with_evidence":result["dimensions_with_evidence"]}
 
 def _hero_clean_evidence_validation(derived_signals: dict, cue_answers: dict,
                                   cue_evidence: dict) -> dict:
@@ -375,54 +339,28 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
         design = factors.get("design_freshness")
         if design and design.get("state") == "assessed":
             severity = design.get("severity")
-            positive_design_cues = [
-                cue_id for cue_id, answer in cue_answers.items()
-                if str(answer).strip().casefold() == "yes"
-                and ("design" in cue_id or "legacy_" in cue_id or "dated_" in cue_id
-                     or "visual_inconsistency" in cue_id)
-                and str(cue_evidence.get(cue_id) or "").strip()
-            ]
-            visual_validation = derived_signals.get("image_informed_visual_validation") or {}
-            paired_visual_validated = (
-                visual_validation.get("status") in {"validated", "paired_visual_reference_validated"}
-                and visual_validation.get("image_payloads_sent") is True
-                and bool(visual_validation.get("reference_id"))
-            )
-            calibrated = (derived_signals.get("measured_design_style") or {}).get(
-                "calibration", {}
-            ).get("status") == "validated" and paired_visual_validated
-            cue_modern = _modern_design_evidence(cue_answers, cue_evidence, derived_signals)
-            legacy_modern = calibrated and (
-                (derived_signals.get("measured_design_style") or {}).get(
-                    "affirmative_modern_evidence", {}
-                ).get("status") == "sufficient"
-            )
-            affirmative_modern = legacy_modern or cue_modern.get("status") == "sufficient"
-            if severity == "none" and not affirmative_modern:
-                _uncertain(
-                    design, "no_affirmative_modern_design_evidence",
-                    "A clean design-freshness result requires either validated calibrated modern evidence or at least three independently supported modern-evidence cues across two named areas and four measured dimensions. Absence of positive dated-design cues is not proof of a current design.",
-                )
-            elif severity != "none" and not positive_design_cues:
+            validation = _design_evidence_validation(cue_answers, cue_evidence, derived_signals)
+            modern_ok = validation["modern_status"] == "sufficient"
+            dated_ok = validation["dated_status"] == "sufficient"
+            if modern_ok and dated_ok:
+                _uncertain(design, "contradictory_modern_and_dated_design_evidence",
+                    "Independent modern and dated claims both meet the same dimension-specific evidence threshold. The evidence conflicts; retain uncertainty rather than selecting the side with more affirmative cues.")
+                design["evidence_gate"]["reconciliation"] = validation
+            elif severity == "none" and not modern_ok:
+                _uncertain(design, "no_affirmative_modern_design_evidence",
+                    "A clean result requires at least three dimension-specific modern cues across three dimensions and two named areas, with measured evidence in at least four dimensions. Inventory coverage alone is not proof of modernity.")
+                design["evidence_gate"]["reconciliation"] = validation
+            elif severity != "none" and not dated_ok:
                 mobile_responsive_no = str(cue_answers.get("modern_layout_responsive", "")).strip().casefold() == "no"
-                if mobile_responsive_no:
-                    _uncertain(
-                        design, "mobile_responsiveness_is_not_design_age",
-                        "The desktop-width layout scaled to the physical mobile viewport is a verified mobile-usability/responsiveness defect and belongs in layout_mobile. It does not, by itself, establish dated visual styling or design age. No positive dated-design cue with its own evidence note was supplied; keep design_freshness uncertain.",
-                    )
-                else:
-                    _uncertain(
-                        design, "dated_design_claim_not_grounded",
-                        "A non-zero design-freshness severity requires at least one positive dated-design cue with its own evidence note.",
-                    )
+                reason = "mobile_responsiveness_is_not_design_age" if mobile_responsive_no else "dated_design_claim_not_grounded"
+                _uncertain(design, reason,
+                    "A dated result requires at least three independent dated cues, each tied to its corresponding measured dimension and named area, across at least three dimensions and two areas, with four measured dimensions available.")
+                design["evidence_gate"]["reconciliation"] = validation
             else:
-                design["evidence_gate"] = {
-                    "status": "passed",
-                    "basis": ("six_dimension_modern_evidence" if severity == "none" and cue_modern.get("status") == "sufficient"
-                              else "calibrated_modern_evidence" if severity == "none" else "positive_design_cues"),
-                    "supporting_cue_ids": positive_design_cues or cue_modern.get("supporting_cue_ids", []),
-                    "modern_evidence_validation": cue_modern if severity == "none" else None,
-                }
+                design["evidence_gate"] = {"status":"passed",
+                    "basis":"symmetric_dimension_specific_modern_evidence" if severity=="none" else "symmetric_dimension_specific_dated_evidence",
+                    "supporting_cue_ids":validation["modern_supporting_cue_ids"] if severity=="none" else validation["dated_supporting_cue_ids"],
+                    "reconciliation":validation}
 
         quality = factors.get("image_quality")
         if quality:
