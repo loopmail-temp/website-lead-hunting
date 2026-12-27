@@ -753,9 +753,9 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                          ["legacy_navigation_controls_desktop"])
         self.assertEqual(reconciliation["dated_supporting_dimensions"],
                          ["component_consistency"])
-        self.assertEqual(design["state"], "uncertain")
-        self.assertIsNone(design["severity"])
-        self.assertFalse(replicate["evidence_coverage"]["score_eligible"])
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["severity"], "severe")
+        self.assertTrue(replicate["evidence_coverage"]["score_eligible"])
 
     def test_modern_indicator_allowlist_requires_specific_patterns_and_full_threshold(self):
         cues = {
@@ -874,10 +874,66 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         replicate["factors"]["design_freshness"]["severity"] = "severe"
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dims}})
         design = replicate["factors"]["design_freshness"]
-        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["state"], "assessed")
         reconciliation = design["evidence_gate"]["reconciliation"]
         self.assertEqual(reconciliation["dated_indicator_families"], ["legacy_image_navigation"])
         self.assertEqual(reconciliation["dated_indicator_family_count"], 1)
+        self.assertEqual(reconciliation["dated_evidence_root_count"], 1)
+
+    def test_one_strong_legacy_navigation_pattern_can_establish_datedness_with_weak_corroboration(self):
+        cues = {"legacy_navigation_controls_desktop": "yes", "legacy_typography_branding_desktop": "yes",
+                "legacy_section_presentation_desktop": "yes", "legacy_color_surface_desktop": "yes"}
+        evidence = {
+            "legacy_navigation_controls_desktop": "Area: header navigation; Measurement: four image-based dropdown arrows loaded from dropdown_arrow_main.png, replacing text/CSS disclosure controls.",
+            "legacy_typography_branding_desktop": "Area: hero; Measurement: all-caps branding and mixed heading/body font families, Mulish and Arial.",
+            "legacy_section_presentation_desktop": "Area: services section; Measurement: 6 repeated image-overlay service cards.",
+            "legacy_color_surface_desktop": "Area: footer; Measurement: earth-tone palette with 12 sampled colors.",
+        }
+        dims = {
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"control_count": 7, "image_control_count": 4}}]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_families": ["Mulish", "Arial"], "font_size_px": 17}}]},
+            "contemporary_presentation_patterns": {"status": "evidence_available", "observations": [{"measurements": {"section_count": 6}}]},
+            "color_visual_consistency": {"status": "evidence_available", "observations": [{"measurements": {"color_sample_count": 12}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(), "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "severe"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dims}})
+        design = replicate["factors"]["design_freshness"]
+        reconciliation = design["evidence_gate"]["reconciliation"]
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["severity"], "severe")
+        self.assertEqual(reconciliation["dated_evidence_root_count"], 1)
+        self.assertGreaterEqual(reconciliation["weak_dated_corroborator_count"], 2)
+        self.assertEqual(design["evidence_confidence"], "high")
+
+    def test_repeated_descriptions_of_same_strong_pattern_collapse_to_one_root(self):
+        cues = {"legacy_navigation_controls_desktop": "yes", "legacy_navigation_controls_mobile": "yes"}
+        evidence = {
+            "legacy_navigation_controls_desktop": "Area: header navigation; Measurement: image-based dropdown arrows on four controls.",
+            "legacy_navigation_controls_mobile": "Area: mobile navigation; Measurement: the same sprite-based dropdown arrows repeated on four controls.",
+        }
+        dims = {
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"control_count": 8, "image_control_count": 4}}]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_size_px": 16}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [{"measurements": {"viewport_width": 390}}]},
+            "color_visual_consistency": {"status": "evidence_available", "observations": [{"measurements": {"color_sample_count": 10}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(), "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "moderate"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dims}})
+        reconciliation = replicate["factors"]["design_freshness"]["evidence_gate"]["reconciliation"]
+        self.assertEqual(reconciliation["dated_evidence_root_count"], 1)
+        self.assertEqual(reconciliation["dated_indicator_family_count"], 1)
+
+    def test_uncertainty_preserves_candidate_severity_instead_of_implying_zero_datedness(self):
+        replicate = {"replicate": 1, "factors": self.factors(), "cue_answers": {}, "cue_evidence": {}}
+        replicate["factors"]["design_freshness"]["severity"] = "moderate"
+        apply_evidence_gates([replicate], {})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "uncertain")
+        self.assertIsNone(design["severity"])
+        self.assertEqual(design["candidate_severity"], "moderate")
+        self.assertEqual(design["evidence_confidence"], "unresolved")
 
     def test_multiple_weak_indicators_do_not_accumulate_into_dated_design(self):
         cues = {
