@@ -848,6 +848,65 @@ class EvidenceAwareScoringTests(unittest.TestCase):
             "Area: services; Measurement: 3 repeated image-overlay service blocks with icon and text overlays."))
 
 
+    def test_repeated_descriptions_of_one_navigation_defect_count_as_one_family(self):
+        cues = {
+            "legacy_navigation_controls_desktop": "yes",
+            "legacy_navigation_controls_mobile": "yes",
+            "visual_inconsistency_desktop": "yes",
+        }
+        evidence = {
+            "legacy_navigation_controls_desktop": "Area: header navigation; Measurement: image-based dropdown arrows on 4 controls.",
+            "legacy_navigation_controls_mobile": "Area: header navigation; Measurement: sprite-based navigation controls repeated on 4 menu items.",
+            "visual_inconsistency_desktop": "Area: main content; Measurement: image-sliced navigation treatment is repeated in the same menu component.",
+        }
+        dims = {
+            "component_consistency": {"status": "evidence_available",
+                "observations": [{"measurements": {"control_count": 8, "image_control_count": 4}}]},
+            "layout_conventions": {"status": "evidence_available",
+                "observations": [{"measurements": {"viewport_width": 390}}]},
+            "typography": {"status": "evidence_available",
+                "observations": [{"measurements": {"font_size_px": 16}}]},
+            "contemporary_presentation_patterns": {"status": "evidence_available",
+                "observations": [{"measurements": {"section_count": 4}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "severe"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dims}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "uncertain")
+        reconciliation = design["evidence_gate"]["reconciliation"]
+        self.assertEqual(reconciliation["dated_indicator_families"], ["legacy_image_navigation"])
+        self.assertEqual(reconciliation["dated_indicator_family_count"], 1)
+
+    def test_multiple_weak_indicators_do_not_accumulate_into_dated_design(self):
+        cues = {
+            "legacy_typography_branding_desktop": "yes",
+            "legacy_navigation_controls_desktop": "yes",
+            "legacy_section_presentation_desktop": "yes",
+            "legacy_color_surface_desktop": "yes",
+        }
+        evidence = {
+            "legacy_typography_branding_desktop": "Area: hero; Measurement: all-caps branding and 17px labels.",
+            "legacy_navigation_controls_desktop": "Area: header navigation; Measurement: uppercase navigation and simple image icon.",
+            "legacy_section_presentation_desktop": "Area: services; Measurement: 6 repeated image-overlay service cards.",
+            "legacy_color_surface_desktop": "Area: footer; Measurement: earth-tone palette with 12 sampled colors.",
+        }
+        dims = {
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_size_px": 17}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"control_count": 7}}]},
+            "contemporary_presentation_patterns": {"status": "evidence_available", "observations": [{"measurements": {"section_count": 6}}]},
+            "color_visual_consistency": {"status": "evidence_available", "observations": [{"measurements": {"color_sample_count": 12}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "severe"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dims}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["evidence_gate"]["reason"], "dated_design_claim_not_grounded")
+
+
 if __name__ == "__main__":
     unittest.main()
 
