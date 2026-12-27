@@ -1142,7 +1142,9 @@ def _safe_exception_summary(exc: Exception) -> str:
         lower = value.casefold()
         start = lower.find(label)
         while start >= 0:
-            value = value[:start] + label + "[redacted]" + value[start + len(label):].split()[0].split(";")[0]
+            tail = value[start + len(label):]
+            secret = tail.split(maxsplit=1)[0].split(";")[0] if tail else ""
+            value = value[:start] + label + "[redacted]" + tail[len(secret):]
             lower = value.casefold()
             start = lower.find(label, start + len(label) + 10)
     return value[:240]
