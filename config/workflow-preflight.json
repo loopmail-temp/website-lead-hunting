@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "default_profile": "website_assessment",
+  "profiles": {
+    "website_assessment": {
+      "repository": "benspilker-yahoo/website-lead-hunting",
+      "ref": "duckai-chatgpt",
+      "required_paths": [
+        "tools/workflow_preflight.py",
+        "tools/run_website_ocr_assessment.py",
+        "tools/validate_run.py",
+        "tools/http_tls_health.py",
+        "tests/test_workflow_preflight.py",
+        ".github/workflows/website-ocr-assessment.yml",
+        ".github/workflows/design-freshness-tests.yml"
+      ],
+      "json_files": [
+        "config/workflow-preflight.json"
+      ],
+      "python_compile": [
+        "tools/workflow_preflight.py",
+        "tools/run_website_ocr_assessment.py",
+        "tools/validate_run.py",
+        "tools/http_tls_health.py"
+      ],
+      "test_files": [
+        "tests/test_workflow_preflight.py",
+        "tests/test_http_tls_health.py",
+        "tests/test_shared_provider_evidence.py"
+      ]
+    }
+  }
+}
