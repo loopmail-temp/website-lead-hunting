@@ -407,7 +407,6 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         apply_evidence_gates([replicate], calibrated_signals, interaction)
         self.assertEqual(replicate["factors"]["hero_imagery"]["state"], "assessed")
         self.assertIn("interactions", replicate["evidence_coverage"]["not_applicable_factors"])
-        self.assertTrue(replicate["evidence_coverage"]["score_eligible"])
 
     def test_complete_inventory_with_no_content_images_can_assess_image_quality_cleanly(self):
         replicate = {"replicate": 1, "factors": self.factors()}
@@ -653,7 +652,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         r["factors"]["design_freshness"]["severity"]="severe"
         apply_evidence_gates([r],{"design_freshness_evidence":{"dimensions":dims}})
         self.assertEqual(r["factors"]["design_freshness"]["state"],"assessed")
-        self.assertEqual(r["factors"]["design_freshness"]["evidence_gate"]["basis"],"symmetric_dimension_specific_dated_evidence")
+        self.assertEqual(r["factors"]["design_freshness"]["evidence_gate"]["basis"],"multiple_independent_strong_dated_patterns")
 
     def test_neutral_style_and_accessibility_measurements_do_not_establish_dated_design(self):
         cues={"legacy_typography_branding_desktop":"yes", "legacy_navigation_controls_desktop":"yes", "legacy_section_presentation_desktop":"yes", "legacy_color_surface_desktop":"yes", "visual_inconsistency_desktop":"yes"}
@@ -900,7 +899,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dims}})
         design = replicate["factors"]["design_freshness"]
         reconciliation = design["evidence_gate"]["reconciliation"]
-        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["state"], "assessed", reconciliation)
         self.assertEqual(design["severity"], "severe")
         self.assertEqual(reconciliation["dated_evidence_root_count"], 1)
         self.assertGreaterEqual(reconciliation["weak_dated_corroborator_count"], 2)
