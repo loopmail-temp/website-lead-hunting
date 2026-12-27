@@ -177,7 +177,7 @@ def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
                       else "weak_dated_indicator_cannot_establish_datedness" if side == "dated" and weak and not strong
                       else "missing_dated_visual_indicator" if side == "dated" and not indicator_ok
                       else "missing_dimension_specific_area_measurement_evidence")
-            rejected.append({"cue_id": cue, "side": side, "dimension": dimension, "reason": reason})
+            rejected.append({"cue_id": cue, "side": side, "dimension": dimension, "reason": reason, "tagged": tagged, "found_areas": sorted(found), "dimension_status": dim.get("status"), "measurement_keys": [sorted(str(key) for key in item["measurements"]) for item in observations], "relevant_measurement_count": len(relevant), "strong_indicators": strong, "weak_indicators": weak})
     strong_count, weak_count = len(dated_roots), len(weak_roots)
     dated_sufficient = strong_count >= 1 and covered >= 4
     modern_sufficient = (len(supported["modern"]) >= 3 and len(sd["modern"]) >= 3
