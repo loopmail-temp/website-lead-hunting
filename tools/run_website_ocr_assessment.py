@@ -695,10 +695,22 @@ def main():
         # independently share at least two specific subject terms. Low overlap is
         # not evidence of fragmentation; leave ambiguous or vague panels NOT_VISIBLE.
         composition = hero_imagery_evidence.classify_hero_composition_from_captions(hero_text_packet)
+        # Preserve the full structured comparison in the replicate artifact so
+        # abstentions can be distinguished from missing collector inputs.
+        response["hero_composition_classification"] = composition
         current_composition = str(cue_answers.get("hero_composition_fragmented", "")).strip().casefold()
         if composition.get("status") == "no" and current_composition in {"", "not_visible", "unknown"}:
             cue_answers["hero_composition_fragmented"] = "no"
             cue_evidence["hero_composition_fragmented"] = composition["evidence"]
+        elif current_composition in {"", "not_visible", "unknown"}:
+            cue_evidence["hero_composition_fragmented"] = (
+                str(cue_evidence.get("hero_composition_fragmented") or "").strip()
+                + (" " if cue_evidence.get("hero_composition_fragmented") else "")
+                + "Local paired-panel comparison abstained: "
+                + str(composition.get("reason") or "insufficient_caption_evidence")
+                + ". Left caption: " + str(composition.get("left_caption") or "[unavailable]")
+                + ". Right caption: " + str(composition.get("right_caption") or "[unavailable]")
+            )
         # Stock-photo provenance cannot be established by OCR/DOM or captions.
         # Keep it explicitly unassessed instead of allowing a text-only guess to
         # block an otherwise evidence-complete hero-presence/relevance judgment.
