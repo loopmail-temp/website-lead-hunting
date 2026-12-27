@@ -711,6 +711,97 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(d["evidence_gate"]["reason"],"contradictory_modern_and_dated_design_evidence")
 
 
+    def test_run115_specific_dated_indicators_are_recognized_but_do_not_lower_threshold(self):
+        cues = {
+            "legacy_typography_branding_desktop": "yes",
+            "legacy_navigation_controls_desktop": "yes",
+            "legacy_section_presentation_desktop": "yes",
+        }
+        evidence = {
+            "legacy_typography_branding_desktop": (
+                "Area: hero; Measurement: OCR text embedded in the background-image hero; "
+                "OCR word-box coverage 16.1%; H1 37px."
+            ),
+            "legacy_navigation_controls_desktop": (
+                "Area: header navigation; Measurement: image-based dropdown arrows from "
+                "dropdown_arrow_main.png; 4 image controls among 7 links."
+            ),
+            "legacy_section_presentation_desktop": (
+                "Area: services section; Measurement: 7 repeated image-overlay service cards "
+                "with icon and text overlays."
+            ),
+        }
+        dimensions = {
+            "typography": {"status": "evidence_available", "observations": [
+                {"measurements": {"font_sizes_px": [37, 16], "ocr_word_box_area_percent": 16.1}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [
+                {"measurements": {"control_count": 7, "image_control_count": 4}}]},
+            "contemporary_presentation_patterns": {"status": "evidence_available", "observations": [
+                {"measurements": {"section_count": 8, "rendered_images": 26}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [
+                {"measurements": {"viewport_width": 1440, "document_width": 1440}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "severe"
+        apply_evidence_gates([replicate], {
+            "design_freshness_evidence": {"dimensions": dimensions}
+        })
+        design = replicate["factors"]["design_freshness"]
+        reconciliation = design["evidence_gate"]["reconciliation"]
+        self.assertEqual(reconciliation["dated_supporting_cue_ids"],
+                         ["legacy_navigation_controls_desktop"])
+        self.assertEqual(reconciliation["dated_supporting_dimensions"],
+                         ["component_consistency"])
+        self.assertEqual(design["state"], "uncertain")
+        self.assertIsNone(design["severity"])
+        self.assertFalse(replicate["evidence_coverage"]["score_eligible"])
+
+    def test_modern_indicator_allowlist_requires_specific_patterns_and_full_threshold(self):
+        cues = {
+            "modern_hierarchy_coherent": "yes",
+            "modern_typography_coherent": "yes",
+            "modern_component_system_consistent": "yes",
+        }
+        evidence = {
+            "modern_hierarchy_coherent": (
+                "Area: homepage hero; Measurement: asymmetric editorial grid; "
+                "heading/body ratio 2.4 and 32px section gap."
+            ),
+            "modern_typography_coherent": (
+                "Area: services section; Measurement: variable font axes; "
+                "Inter 700/400 and 1.5 line-height."
+            ),
+            "modern_component_system_consistent": (
+                "Area: footer contact; Measurement: token-driven component variants "
+                "with shared interactive states; 8px radius and 16px padding."
+            ),
+        }
+        dimensions = {
+            "visual_hierarchy_composition": {"status": "evidence_available", "observations": [
+                {"measurements": {"heading_body_ratio": 2.4}}]},
+            "typography": {"status": "evidence_available", "observations": [
+                {"measurements": {"font_size_px": 42}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [
+                {"measurements": {"radius_px": 8}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [
+                {"measurements": {"overflow_px": 0}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        apply_evidence_gates([replicate], {
+            "design_freshness_evidence": {"dimensions": dimensions}
+        })
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["evidence_gate"]["basis"],
+                         "symmetric_dimension_specific_modern_evidence")
+        self.assertEqual(
+            design["evidence_gate"]["reconciliation"]["modern_supporting_dimensions"],
+            ["component_consistency", "typography", "visual_hierarchy_composition"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 
