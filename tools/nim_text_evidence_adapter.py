@@ -1242,6 +1242,11 @@ def _parse_json(text: str, predicate) -> dict:
         return sanitized["value"]
     if sanitized["status"] == "valid":
         return sanitized["value"]
+    print(json.dumps({"event": "nim_json_response_rejected",
+                      "method": sanitized.get("method"),
+                      "response_chars": len(text),
+                      "response_has_open_object": text.count("{") > text.count("}"),
+                      "response_has_open_array": text.count("[") > text.count("]")}), flush=True)
 
     api_key = CURRENT_API_KEY
     if api_key:
