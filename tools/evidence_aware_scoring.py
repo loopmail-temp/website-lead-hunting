@@ -81,17 +81,10 @@ def _dated_visual_indicator(cue, dimension, note):
  norm = str(note or "").casefold()
  return any(indicator in norm for indicator in DATED_DESIGN_INDICATORS.get(dimension, ()))
 
-DATED_INDICATOR_FAMILIES = {
-    "skeuomorphic_surface": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "skeuomorphic color-and-surface treatment", "beveled gradient surface system", "beveled panel framing", "skeuomorphic presentation"),
-    "legacy_image_navigation": ("image-sliced navigation", "sprite-based navigation controls", "sprite-based dropdown arrows", "image-based dropdown arrows"),
-    "rigid_nonresponsive_layout": ("table-based page layout", "fixed-width canvas without mobile reflow", "desktop-width layout scaled down on mobile"),
-    "legacy_typography": ("decorative display font used for body", "inconsistent typographic hierarchy", "body text below 12px", "unreadably condensed body typography", "multiple conflicting font systems within the same role"),
-    "bitmap_texture": ("repeating bitmap texture", "tiled background texture", "image-sliced gallery framing"),
-}
 
 DATED_INDICATOR_FAMILIES = {
     "skeuomorphic_surface": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "skeuomorphic color-and-surface treatment", "beveled gradient surface system", "beveled panel framing", "skeuomorphic presentation"),
-    "legacy_image_navigation": ("image-sliced navigation", "sprite-based navigation controls", "image-based dropdown arrows"),
+    "legacy_image_navigation": ("image-sliced navigation", "sprite-based navigation controls", "sprite-based dropdown arrows", "image-based dropdown arrows"),
     "rigid_nonresponsive_layout": ("table-based page layout", "fixed-width canvas without mobile reflow", "desktop-width layout scaled down on mobile"),
     "legacy_typography": ("decorative display font used for body", "unreadably condensed body typography", "body text below 12px"),
     "bitmap_texture": ("repeating bitmap texture", "tiled background texture", "image-sliced gallery framing"),
@@ -99,7 +92,7 @@ DATED_INDICATOR_FAMILIES = {
 WEAK_DATED_CORROBORATORS = {
     "typography": ("all-caps branding", "uppercase branding", "mixed heading/body font families", "inconsistent heading/body font families"),
     "component_consistency": ("repeated image-overlay service cards", "repeated image-overlay cards", "generic image-based menu icon", "deeply nested navigation"),
-    "contemporary_presentation_patterns": ("repeated image-overlay service blocks", "repeated service-card imagery", "repeated image-and-text cards"),
+    "contemporary_presentation_patterns": ("repeated image-overlay service blocks", "repeated image-overlay service cards", "repeated service-card imagery", "repeated image-and-text cards"),
     "color_visual_consistency": ("earth-tone palette", "low contrast", "limited color palette", "red navigation links"),
 }
 def _dated_indicator_families(note):
@@ -146,9 +139,7 @@ def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
         for area, names in aliases.items():
             if any(re.search(r"(?<![a-z0-9_])" + re.escape(name) + r"(?![a-z0-9_])", norm) for name in names):
                 found.add(area)
-        tagged = bool(re.search(r"\d+(?:\.\d+)?", note) and
-                      (re.search(r"\bMeasurement\s*:", note, re.I) or
-                       any(token in norm for token in DESIGN_DIMENSION_PROPERTIES[dimension])))
+        tagged = bool(re.search(r"\bMeasurement\s*:", note, re.I))
         dim = dims.get(dimension) or {}
         observations = [item for item in dim.get("observations") or []
                         if isinstance(item.get("measurements"), dict) and item["measurements"]]
@@ -177,7 +168,7 @@ def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
                       else "weak_dated_indicator_cannot_establish_datedness" if side == "dated" and weak and not strong
                       else "missing_dated_visual_indicator" if side == "dated" and not indicator_ok
                       else "missing_dimension_specific_area_measurement_evidence")
-            rejected.append({"cue_id": cue, "side": side, "dimension": dimension, "reason": reason, "tagged": tagged, "found_areas": sorted(found), "dimension_status": dim.get("status"), "measurement_keys": [sorted(str(key) for key in item["measurements"]) for item in observations], "relevant_measurement_count": len(relevant), "strong_indicators": strong, "weak_indicators": weak})
+            rejected.append({"cue_id": cue, "side": side, "dimension": dimension, "reason": reason})
     strong_count, weak_count = len(dated_roots), len(weak_roots)
     dated_sufficient = strong_count >= 1 and covered >= 4
     modern_sufficient = (len(supported["modern"]) >= 3 and len(sd["modern"]) >= 3
