@@ -158,7 +158,7 @@ class HeroEvidenceTests(unittest.TestCase):
         ]}]}
         result = evidence.classify_hero_composition_from_captions(packet)
         self.assertEqual(result["status"], "no")
-        self.assertIn("stone", result["shared_subject_terms"])
+        self.assertIn("stone", result["shared_lexical_terms"])
         self.assertIn("pool", result["shared_subject_terms"])
         self.assertIn("left-panel caption", result["evidence"])
 
