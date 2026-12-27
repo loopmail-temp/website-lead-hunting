@@ -652,7 +652,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         r["factors"]["design_freshness"]["severity"]="severe"
         apply_evidence_gates([r],{"design_freshness_evidence":{"dimensions":dims}})
         self.assertEqual(r["factors"]["design_freshness"]["state"],"assessed")
-        self.assertEqual(r["factors"]["design_freshness"]["evidence_gate"]["basis"],"single_strong_dated_pattern")
+        self.assertEqual(r["factors"]["design_freshness"]["evidence_gate"]["basis"],"multiple_independent_strong_dated_patterns")
 
     def test_neutral_style_and_accessibility_measurements_do_not_establish_dated_design(self):
         cues={"legacy_typography_branding_desktop":"yes", "legacy_navigation_controls_desktop":"yes", "legacy_section_presentation_desktop":"yes", "legacy_color_surface_desktop":"yes", "visual_inconsistency_desktop":"yes"}
