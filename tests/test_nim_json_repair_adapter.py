@@ -22,7 +22,7 @@ def evidence_schema(value):
     )
 
 
-def test_actual_adapter_requests_separate_repair_and_preserves_findings(monkeypatch, capsys):
+def test_actual_adapter_recovers_complete_members_without_model_repair(monkeypatch, capsys):
     # The response contains all original findings and evidence, but is truncated
     # before its JSON containers close. Local sanitization must not complete it.
     original = (
@@ -40,12 +40,7 @@ def test_actual_adapter_requests_separate_repair_and_preserves_findings(monkeypa
 
     def fake_post_text(api_key, prompt, max_tokens=8192, state=None, assets=None,
                        request_kind="primary_assessment"):
-        calls.append({
-            "api_key": api_key,
-            "prompt": prompt,
-            "max_tokens": max_tokens,
-            "request_kind": request_kind,
-        })
+        calls.append({"request_kind": request_kind})
         return {"model": "test/nim-repair"}, json.dumps(expected)
 
     monkeypatch.setattr(adapter, "_post_text", fake_post_text)
@@ -53,16 +48,13 @@ def test_actual_adapter_requests_separate_repair_and_preserves_findings(monkeypa
 
     parsed = adapter._parse_json(original, evidence_schema)
 
-    assert len(calls) == 1
-    assert calls[0]["request_kind"] == "json_format_repair"
-    assert calls[0]["api_key"] == "controlled-test-key"
-    assert calls[0]["max_tokens"] == 4096
-    assert original in calls[0]["prompt"]
-    assert "syntax/serialization recovery only" in calls[0]["prompt"]
+    assert calls == []
     assert evidence_schema(parsed)
     assert parsed == expected  # No answer or evidence finding changed.
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert any(event.get("event") == "nim_json_repair_succeeded" for event in events)
+    assert any(event.get("event") == "nim_json_sanitized" and
+               event.get("method") == "complete_members_before_truncation" and
+               event.get("partial") is True for event in events)
 
 
 def test_actual_adapter_rejects_repair_that_fails_original_evidence_predicate(monkeypatch, capsys):
@@ -89,3 +81,23 @@ def test_actual_adapter_rejects_repair_that_fails_original_evidence_predicate(mo
 
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert any(event.get("event") == "nim_json_repair_rejected" for event in events)
+
+
+
+def test_repair_failure_logs_bounded_sanitized_cause(monkeypatch, capsys):
+    original = '{"answers":{"mobile_navigation":"yes"},"evidence":{"mobile_navigation":"DOM: cut off'
+    def failing_post_text(api_key, prompt, max_tokens=8192, state=None, assets=None,
+                          request_kind="primary_assessment"):
+        raise RuntimeError("provider timeout; token=super-secret-value https://example.test/path?key=private")
+
+    monkeypatch.setattr(adapter, "_post_text", failing_post_text)
+    monkeypatch.setattr(adapter, "CURRENT_API_KEY", "controlled-test-key", raising=False)
+    with pytest.raises(ValueError, match="could not be recovered"):
+        adapter._parse_json(original, evidence_schema)
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    failure = next(event for event in events if event.get("event") == "nim_json_repair_failed")
+    assert failure["error_type"] == "RuntimeError"
+    assert "provider timeout" in failure["error_summary"]
+    assert "super-secret-value" not in failure["error_summary"]
+    assert "private" not in failure["error_summary"]
+    assert len(failure["error_summary"]) <= 240
