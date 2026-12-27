@@ -520,6 +520,70 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                             for item in design["evidence_gate"]["reconciliation"]["rejected_cues"]))
 
 
+    def test_creative_stone_run113_generic_modern_measurements_do_not_clear_design(self):
+        cues = {
+            "modern_hierarchy_coherent": "yes",
+            "modern_typography_coherent": "yes",
+            "modern_component_system_consistent": "yes",
+            "modern_color_system_coherent": "yes",
+            "modern_presentation_coherent": "yes",
+            "modern_layout_responsive": "no",
+        }
+        evidence = {
+            "modern_hierarchy_coherent": "Area: desktop_top; Measurement: H1 37px vs body 16px, ratio 2.31. Area: mobile_top; Measurement: H1 22px vs body 13px, ratio 1.69.",
+            "modern_typography_coherent": "Area: desktop_top; Measurement: Mulish 17px uppercase navigation, Arial 16px body, line-height 26px. Area: mobile_top; Measurement: Mulish 22px H1, Arial 13px body.",
+            "modern_component_system_consistent": "Area: desktop controls; Measurement: 64 controls, 9 style signatures, 39.1% common share, radius 0px. Area: mobile controls; Measurement: 49 controls, 6 style signatures.",
+            "modern_color_system_coherent": "Area: desktop content; Measurement: 135 color samples, 10 distinct values, consistent palette. Area: mobile content; Measurement: 115 samples, 7 distinct values.",
+            "modern_presentation_coherent": "Area: desktop sections; Measurement: 8 semantic sections, 26 rendered images. Area: mobile sections; Measurement: 8 semantic sections, 27 rendered images.",
+        }
+        dimensions = {
+            "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"heading_body_ratio": 2.31}}]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_size": 37, "line_height": 26}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"control_count": 64, "style_signature_count": 9, "border_radius": 0}}]},
+            "color_visual_consistency": {"status": "evidence_available", "observations": [{"measurements": {"color_sample_count": 135, "distinct_color_count": 10}}]},
+            "contemporary_presentation_patterns": {"status": "evidence_available", "observations": [{"measurements": {"section_count": 8, "image_count": 26}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [{"measurements": {"viewport_width": 1440, "document_width": 1440}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["evidence_gate"]["reason"], "no_affirmative_modern_design_evidence")
+        self.assertFalse(replicate["evidence_coverage"]["score_eligible"])
+        self.assertEqual(
+            {item["cue_id"] for item in design["evidence_gate"]["reconciliation"]["rejected_cues"]},
+            set(cues) - {"modern_layout_responsive"},
+        )
+
+    def test_creative_stone_run89_weak_legacy_measurements_do_not_prove_dated_design(self):
+        cues = {
+            "legacy_typography_branding_desktop": "yes",
+            "legacy_navigation_controls_desktop": "yes",
+            "legacy_section_presentation_desktop": "yes",
+            "legacy_color_surface_desktop": "yes",
+        }
+        evidence = {
+            "legacy_typography_branding_desktop": "Area: main heading; Measurement: H1 37px, line-height 38px, uppercase. Area: hero slideshow; Measurement: OCR branding text.",
+            "legacy_navigation_controls_desktop": "Area: top navigation; Measurement: 7 uppercase links, 17px font, border 0, radius 0, shadow none.",
+            "legacy_section_presentation_desktop": "Area: services section; Measurement: repeated plain rectangular image cards, no measured grid/flex layout.",
+            "legacy_color_surface_desktop": "Area: navigation bar; Measurement: brown background rgb(131,83,30), red body links, 10 distinct color values.",
+        }
+        dimensions = {
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_size": 37, "line_height": 38}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"control_count": 7, "border_radius": 0}}]},
+            "contemporary_presentation_patterns": {"status": "evidence_available", "observations": [{"measurements": {"section_count": 7, "image_count": 4}}]},
+            "color_visual_consistency": {"status": "evidence_available", "observations": [{"measurements": {"color_sample_count": 135, "distinct_color_count": 10}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "severe"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["evidence_gate"]["reason"], "dated_design_claim_not_grounded")
+        self.assertFalse(replicate["evidence_coverage"]["score_eligible"])
+
     def test_factor_weights_remain_external_and_unchanged(self):
         self.assertEqual(len(REQUIRED_FACTORS), 5)
         from evidence_aware_scoring import OPTIONAL_FACTORS
