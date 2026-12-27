@@ -167,16 +167,33 @@ def classify_hero_composition_from_captions(hero_visual_evidence: dict) -> dict:
     shared = sorted(left_terms & right_terms)
     if len(left_terms) < 3 or len(right_terms) < 3:
         return {"status": "not_visible", "reason": "panel_captions_too_vague",
-                "left_caption": left, "right_caption": right}
-    if len(shared) >= 2:
-        return {"status": "no", "basis": "paired_panel_caption_subject_overlap",
-                "shared_subject_terms": shared, "left_caption": left, "right_caption": right,
+                "left_caption": left, "right_caption": right,
+                "left_terms": sorted(left_terms), "right_terms": sorted(right_terms)}
+    # A single shared, concrete scene anchor can be stronger evidence than two
+    # generic lexical overlaps. This controlled vocabulary excludes adjectives
+    # such as "stone" and generic terms such as "outdoor" or "background".
+    concrete_scene_anchors = {
+        "pool", "patio", "house", "home", "building", "garden", "yard", "lawn",
+        "driveway", "roof", "deck", "porch", "fence", "wall", "fireplace",
+        "room", "kitchen", "bathroom", "vehicle", "car", "truck", "tree", "plant",
+        "flower", "furniture", "chair", "table", "sofa", "couch", "bed", "window",
+        "door", "garage", "walkway", "path", "road", "sidewalk", "steps", "stairs",
+    }
+    shared_anchors = sorted(set(shared) & concrete_scene_anchors)
+    if shared_anchors:
+        return {"status": "no", "basis": "paired_panel_caption_concrete_scene_anchor",
+                "shared_subject_terms": shared_anchors, "shared_lexical_terms": shared,
+                "left_terms": sorted(left_terms), "right_terms": sorted(right_terms),
+                "left_caption": left, "right_caption": right,
                 "evidence": (f'Desktop left-panel caption: "{left}". Desktop right-panel caption: '
-                             f'"{right}". Both independently describe overlapping subject terms '
-                             f'({", ".join(shared)}), supporting one coherent/complementary hero '
-                             "composition rather than distinct weakly related subjects.")}
-    return {"status": "not_visible", "reason": "panel_captions_do_not_establish_shared_or_fragmented_subjects",
-            "left_caption": left, "right_caption": right}
+                             f'"{right}". Both independently identify the same concrete scene '
+                             f'anchor ({", ".join(shared_anchors)}). This supports one coherent/'
+                             "complementary hero scene; it does not infer stock-photo provenance "
+                             "or image quality.")}
+    return {"status": "not_visible", "reason": "panel_captions_do_not_establish_shared_concrete_scene_anchor",
+            "left_caption": left, "right_caption": right,
+            "left_terms": sorted(left_terms), "right_terms": sorted(right_terms),
+            "shared_lexical_terms": shared}
 
 
 def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_name: str,
