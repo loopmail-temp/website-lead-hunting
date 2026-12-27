@@ -120,17 +120,21 @@ def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
   indicator_ok = (_modern_visual_indicator(cue, dn, note) if side=="modern"
                   else _dated_visual_indicator(cue, dn, note))
   if tagged and found and dim.get("status")=="evidence_available" and relevant and indicator_ok:
-   supported[side].append(cue);sd[side].add(dn);areas[side].update(found)\n   if side=="dated": families[side].update(_dated_indicator_families(note))
+   supported[side].append(cue);sd[side].add(dn);areas[side].update(found)
+   if side=="dated": families[side].update(_dated_indicator_families(note))
   else:
    reason = ("missing_modern_visual_indicator" if side=="modern" and not indicator_ok
              else "missing_dated_visual_indicator" if side=="dated" and not indicator_ok
              else "missing_dimension_specific_area_measurement_evidence")
    rejected.append({"cue_id":cue,"side":side,"dimension":dn,"reason":reason})
- def enough(side):\n  base = len(supported[side])>=3 and len(sd[side])>=3 and len(areas[side])>=2 and covered>=4\n  return base and (side!="dated" or len(families["dated"])>=3)
+ def enough(side):
+  base = len(supported[side])>=3 and len(sd[side])>=3 and len(areas[side])>=2 and covered>=4
+  return base and (side!="dated" or len(families["dated"])>=3)
  return {"modern_status":"sufficient" if enough("modern") else "insufficient","dated_status":"sufficient" if enough("dated") else "insufficient",
  "modern_supporting_cue_ids":supported["modern"],"dated_supporting_cue_ids":supported["dated"],
  "modern_supporting_dimensions":sorted(sd["modern"]),"dated_supporting_dimensions":sorted(sd["dated"]),
- "modern_named_areas":sorted(areas["modern"]),"dated_named_areas":sorted(areas["dated"]),\n "dated_indicator_families":sorted(families["dated"]),"dated_indicator_family_count":len(families["dated"]),
+ "modern_named_areas":sorted(areas["modern"]),"dated_named_areas":sorted(areas["dated"]),
+ "dated_indicator_families":sorted(families["dated"]),"dated_indicator_family_count":len(families["dated"]),
  "dimensions_with_evidence":covered,"rejected_cues":rejected}
 def _design_narrative_consistency(cue_answers, justification):
     """Detect direct disagreement between structured design-age cues and the written rationale."""
