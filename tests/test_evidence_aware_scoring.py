@@ -629,9 +629,9 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         evidence={"modern_typography_coherent":"Area: header navigation; Measurement: font sizes 37px and 16px.",
         "modern_component_system_consistent":"Area: service cards; Measurement: 8px radius and 16px padding.",
         "modern_presentation_coherent":"Area: footer contact; Measurement: 6 semantic sections with 24px spacing.",
-        "legacy_typography_branding_desktop":"Area: header navigation; Measurement: 7 uppercase links and 37px H1.",
-        "legacy_navigation_controls_desktop":"Area: header navigation; Measurement: 7 controls and 5 style signatures.",
-        "legacy_section_presentation_desktop":"Area: main content; Measurement: 6 sections with repeated backgrounds."}
+        "legacy_typography_branding_desktop":"Area: header navigation; Measurement: decorative display font used for body text; 14px body type.",
+        "legacy_navigation_controls_desktop":"Area: header navigation; Measurement: image-sliced navigation controls with beveled treatment; 7 controls.",
+        "legacy_section_presentation_desktop":"Area: main content; Measurement: skeuomorphic presentation with beveled panel framing across 6 sections."}
         dims={"typography":{"status":"evidence_available","observations":[{"measurements":{"font_sizes_px":[37,16]}}]},
         "component_consistency":{"status":"evidence_available","observations":[{"measurements":{"control_count":7,"style_signature_count":5}}]},
         "contemporary_presentation_patterns":{"status":"evidence_available","observations":[{"measurements":{"section_count":6}}]},
