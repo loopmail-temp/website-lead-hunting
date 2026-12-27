@@ -61,7 +61,7 @@ def test_actual_adapter_rejects_repair_that_fails_original_evidence_predicate(mo
     original = (
         '{"answers":{"mobile_navigation":"yes"},'
         '"evidence":{"mobile_navigation":'
-        '"DOM: Services disclosure exposes the nested panel."'
+        '"DOM: Services disclosure exposes the nested panel.'
     )
     altered = {
         "answers": {"mobile_navigation": "no"},
