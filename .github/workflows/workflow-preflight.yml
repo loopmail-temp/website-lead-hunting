@@ -1,0 +1,47 @@
+name: Workflow preflight
+on:
+  push:
+    branches: [duckai-chatgpt]
+    paths:
+      - tools/workflow_preflight.py
+      - config/workflow-preflight.json
+      - tests/test_workflow_preflight.py
+      - tests/test_http_tls_health.py
+      - tests/test_shared_provider_evidence.py
+      - tools/run_website_ocr_assessment.py
+      - tools/validate_run.py
+      - tools/http_tls_health.py
+      - .github/workflows/workflow-preflight.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout test branch
+        uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install focused test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check pytest==8.3.5 pillow==11.1.0
+      - name: Run workflow preflight
+        run: |
+          python tools/workflow_preflight.py \
+            --manifest config/workflow-preflight.json \
+            --profile website_assessment \
+            --report workflow-preflight-report.json
+      - name: Publish preflight report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: workflow-preflight-report
+          path: workflow-preflight-report.json
+          if-no-files-found: warn
+          retention-days: 7
