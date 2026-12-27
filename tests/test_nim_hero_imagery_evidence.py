@@ -151,6 +151,33 @@ class HeroEvidenceTests(unittest.TestCase):
             self.assertEqual(result["images"][0]["caption_status"], "not_attempted_broken_source")
             self.assertEqual(len(result["broken_hero_media"]), 1)
 
+    def test_composition_is_no_only_for_specific_overlapping_panel_captions(self):
+        packet = {"status": "captioned", "images": [{"viewport": "desktop", "captions": [
+            {"region": "left_panel", "caption": "a swimming pool beside a stone patio", "status": "complete"},
+            {"region": "right_panel", "caption": "a stone patio beside an outdoor swimming pool", "status": "complete"},
+        ]}]}
+        result = evidence.classify_hero_composition_from_captions(packet)
+        self.assertEqual(result["status"], "no")
+        self.assertIn("stone", result["shared_subject_terms"])
+        self.assertIn("pool", result["shared_subject_terms"])
+        self.assertIn("left-panel caption", result["evidence"])
+
+    def test_composition_abstains_when_panel_captions_are_missing_or_vague(self):
+        missing = {"images": [{"viewport": "desktop", "captions": [
+            {"region": "whole", "caption": "a pool", "status": "complete"}]}]}
+        vague = {"images": [{"viewport": "desktop", "captions": [
+            {"region": "left_panel", "caption": "a nice view", "status": "complete"},
+            {"region": "right_panel", "caption": "a lovely scene", "status": "complete"}]}]}
+        self.assertEqual(evidence.classify_hero_composition_from_captions(missing)["status"], "not_visible")
+        self.assertEqual(evidence.classify_hero_composition_from_captions(vague)["status"], "not_visible")
+
+    def test_composition_does_not_infer_fragmentation_from_low_lexical_overlap(self):
+        packet = {"images": [{"viewport": "desktop", "captions": [
+            {"region": "left_panel", "caption": "a home with a garden and stone walkway", "status": "complete"},
+            {"region": "right_panel", "caption": "a patio with outdoor furniture and a pool", "status": "complete"},
+        ]}]}
+        self.assertEqual(evidence.classify_hero_composition_from_captions(packet)["status"], "not_visible")
+
     def test_hero_factor_severity_uses_new_evidence_cues(self):
         base = {"no_hero_image": "no", "generic_stock_photo": "no",
                 "hero_promo_overlay": "no", "dated_nav_buttons": "no",
