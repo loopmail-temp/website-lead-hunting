@@ -90,7 +90,8 @@ def _recover_complete_members(text: str, predicate: Callable[[dict], bool]) -> d
             index += 1
             continue
         if index < len(candidate) and candidate[index] == "}":
-            break
+            # A fully closed object followed by other text is ambiguous, not truncation.
+            return None
         if index >= len(candidate):
             break
         return None
