@@ -40,3 +40,30 @@ def test_multiple_json_objects_are_ambiguous():
 
 def test_extract_valid_json_rejects_multiple_matches():
     assert extract_valid_json('{"answers":{}} {"answers":{"a":"yes"}}', accepts_object) is None
+
+
+
+def test_recovers_only_complete_top_level_members_from_truncated_object():
+    raw = '{"answers":{"a":"yes"},"evidence":{"a":"DOM: visible in desktop_top."'
+    result = sanitize_json_response(raw, accepts_object)
+    assert result["status"] == "recovered"
+    assert result["method"] == "complete_members_before_truncation"
+    assert result["partial"] is True
+    assert result["value"] == {
+        "answers": {"a": "yes"},
+        "evidence": {"a": "DOM: visible in desktop_top."},
+    }
+    assert "missing_field" not in result["value"]
+
+
+def test_does_not_recover_an_incomplete_value_or_invent_its_contents():
+    raw = '{"answers":{"a":"yes"},"evidence":{"a":"DOM: visible'
+    result = sanitize_json_response(raw, accepts_object)
+    assert result["status"] == "failed"
+    assert result["method"] == "requires_model_repair"
+
+
+def test_rejects_duplicate_top_level_keys_during_truncation_recovery():
+    raw = '{"answers":{"a":"yes"},"answers":{"a":"no"}'
+    result = sanitize_json_response(raw, accepts_object)
+    assert result["status"] == "failed"
