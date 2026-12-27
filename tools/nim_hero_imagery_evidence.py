@@ -141,6 +141,44 @@ def build_hero_factor_assessment(hero_visual_evidence: dict,
     }
 
 
+def classify_hero_composition_from_captions(hero_visual_evidence: dict) -> dict:
+    """Resolve only clear non-fragmentation from paired, specific desktop panel captions.
+
+    A lexical match is conservative evidence of a shared subject. Low overlap is
+    never treated as proof of fragmentation because captions can describe
+    complementary parts of a scene using different words.
+    """
+    import re
+    images = [item for item in (hero_visual_evidence or {}).get("images", [])
+              if item.get("viewport") == "desktop"]
+    desktop = next(iter(images), {})
+    captions = {str(item.get("region")): str(item.get("caption") or "").strip()
+                for item in desktop.get("captions", [])
+                if item.get("status") == "complete" and str(item.get("caption") or "").strip()}
+    left, right = captions.get("left_panel", ""), captions.get("right_panel", "")
+    if not left or not right:
+        return {"status": "not_visible", "reason": "paired_desktop_panel_captions_unavailable"}
+    stop = {"a", "an", "the", "and", "or", "with", "of", "in", "on", "at", "by",
+            "to", "for", "from", "is", "are", "this", "that", "image", "photo",
+            "picture", "view", "showing", "shows", "scene", "area", "background"}
+    def terms(value):
+        return {word for word in re.findall(r"[a-z]{3,}", value.casefold()) if word not in stop}
+    left_terms, right_terms = terms(left), terms(right)
+    shared = sorted(left_terms & right_terms)
+    if len(left_terms) < 3 or len(right_terms) < 3:
+        return {"status": "not_visible", "reason": "panel_captions_too_vague",
+                "left_caption": left, "right_caption": right}
+    if len(shared) >= 2:
+        return {"status": "no", "basis": "paired_panel_caption_subject_overlap",
+                "shared_subject_terms": shared, "left_caption": left, "right_caption": right,
+                "evidence": (f'Desktop left-panel caption: "{left}". Desktop right-panel caption: '
+                             f'"{right}". Both independently describe overlapping subject terms '
+                             f'({", ".join(shared)}), supporting one coherent/complementary hero '
+                             "composition rather than distinct weakly related subjects.")}
+    return {"status": "not_visible", "reason": "panel_captions_do_not_establish_shared_or_fragmented_subjects",
+            "left_caption": left, "right_caption": right}
+
+
 def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_name: str,
                                  captioner: Callable[[Image.Image], str] | None = None) -> dict:
     """Find first-viewport hero media, crop it locally, and convert pixels to text."""
