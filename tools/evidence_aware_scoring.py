@@ -76,6 +76,20 @@ def _dated_visual_indicator(cue, dimension, note):
  norm = str(note or "").casefold()
  return any(indicator in norm for indicator in DATED_DESIGN_INDICATORS.get(dimension, ()))
 
+DATED_INDICATOR_FAMILIES = {
+    "skeuomorphic_surface": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "skeuomorphic color-and-surface treatment", "beveled gradient surface system", "beveled panel framing", "skeuomorphic presentation"),
+    "legacy_image_navigation": ("image-sliced navigation", "sprite-based navigation controls", "image-based dropdown arrows"),
+    "rigid_nonresponsive_layout": ("table-based page layout", "fixed-width canvas without mobile reflow", "desktop-width layout scaled down on mobile"),
+    "legacy_typography": ("decorative display font used for body", "inconsistent typographic hierarchy", "body text below 12px", "unreadably condensed body typography", "multiple conflicting font systems within the same role"),
+    "bitmap_texture": ("repeating bitmap texture", "tiled background texture", "image-sliced gallery framing"),
+}
+
+def _dated_indicator_families(note):
+    """Return distinct dated-pattern families; synonyms and repeated instances collapse."""
+    norm = str(note or "").casefold()
+    return sorted(family for family, indicators in DATED_INDICATOR_FAMILIES.items()
+                  if any(indicator in norm for indicator in indicators))
+
 def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
  """Require dimension-specific, named-area measurements plus explicit modern or dated visual indicators."""
  aliases={"header_navigation":("header","navigation","desktop_top","mobile_top","masthead","desktop controls","mobile controls"),
@@ -84,7 +98,7 @@ def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
  "gallery_portfolio":("gallery","portfolio","project gallery"),"footer_contact":("footer","contact","desktop_bottom","mobile_bottom")}
  dims=(derived_signals.get("design_freshness_evidence") or {}).get("dimensions") or {}
  covered=sum(1 for v in dims.values() if v.get("status")=="evidence_available")
- supported={"modern":[],"dated":[]}; sd={"modern":set(),"dated":set()}; areas={"modern":set(),"dated":set()}; rejected=[]
+ supported={"modern":[],"dated":[]}; sd={"modern":set(),"dated":set()}; areas={"modern":set(),"dated":set()}; families={"modern":set(),"dated":set()}; rejected=[]
  for cue,answer in cue_answers.items():
   if str(answer).strip().casefold()!="yes":continue
   dn=_design_cue_dimension(cue)
@@ -106,17 +120,17 @@ def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
   indicator_ok = (_modern_visual_indicator(cue, dn, note) if side=="modern"
                   else _dated_visual_indicator(cue, dn, note))
   if tagged and found and dim.get("status")=="evidence_available" and relevant and indicator_ok:
-   supported[side].append(cue);sd[side].add(dn);areas[side].update(found)
+   supported[side].append(cue);sd[side].add(dn);areas[side].update(found)\n   if side=="dated": families[side].update(_dated_indicator_families(note))
   else:
    reason = ("missing_modern_visual_indicator" if side=="modern" and not indicator_ok
              else "missing_dated_visual_indicator" if side=="dated" and not indicator_ok
              else "missing_dimension_specific_area_measurement_evidence")
    rejected.append({"cue_id":cue,"side":side,"dimension":dn,"reason":reason})
- def enough(side):return len(supported[side])>=3 and len(sd[side])>=3 and len(areas[side])>=2 and covered>=4
+ def enough(side):\n  base = len(supported[side])>=3 and len(sd[side])>=3 and len(areas[side])>=2 and covered>=4\n  return base and (side!="dated" or len(families["dated"])>=3)
  return {"modern_status":"sufficient" if enough("modern") else "insufficient","dated_status":"sufficient" if enough("dated") else "insufficient",
  "modern_supporting_cue_ids":supported["modern"],"dated_supporting_cue_ids":supported["dated"],
  "modern_supporting_dimensions":sorted(sd["modern"]),"dated_supporting_dimensions":sorted(sd["dated"]),
- "modern_named_areas":sorted(areas["modern"]),"dated_named_areas":sorted(areas["dated"]),
+ "modern_named_areas":sorted(areas["modern"]),"dated_named_areas":sorted(areas["dated"]),\n "dated_indicator_families":sorted(families["dated"]),"dated_indicator_family_count":len(families["dated"]),
  "dimensions_with_evidence":covered,"rejected_cues":rejected}
 def _design_narrative_consistency(cue_answers, justification):
     """Detect direct disagreement between structured design-age cues and the written rationale."""
