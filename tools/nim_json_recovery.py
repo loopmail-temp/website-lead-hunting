@@ -112,9 +112,11 @@ def sanitize_json_response(text: str, predicate: Callable[[dict], bool]) -> dict
     candidate = re.sub(r"^\s*" + re.escape(fence) + r"(?:json)?\s*", "", candidate, flags=re.I)
     candidate = re.sub(r"\s*" + re.escape(fence) + r"\s*$", "", candidate)
 
+    candidates = list(_candidate_objects(candidate))
     direct = extract_valid_json(candidate, predicate)
-    if direct is not None and len(list(_candidate_objects(candidate))) == 1:
-        changed = candidate != original.strip()
+    if direct is not None and len(candidates) == 1:
+        raw_object = candidates[0][1]
+        changed = candidate.strip() != raw_object.strip() or candidate != original.strip()
         return {
             "status": "recovered" if changed else "valid",
             "method": "wrapper_or_fence_removal" if changed else "none",
