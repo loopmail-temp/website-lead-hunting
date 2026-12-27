@@ -19,8 +19,13 @@ OPTIONAL_FACTORS = ("image_quality", "interactions")
 VALID_SEVERITIES = {"none", "minor", "moderate", "severe"}
 
 def _uncertain(factor: dict, reason: str, detail: str) -> None:
+    # Preserve the proposed severity as a candidate: uncertainty is about
+    # evidence confidence, not proof of zero datedness or contemporary design.
+    if factor.get("severity") in VALID_SEVERITIES:
+        factor["candidate_severity"] = factor["severity"]
     factor["state"] = "uncertain"
     factor["severity"] = None
+    factor["evidence_confidence"] = "unresolved"
     factor["evidence_gate"] = {"status": "blocked", "reason": reason, "detail": detail}
 
 
@@ -84,58 +89,114 @@ DATED_INDICATOR_FAMILIES = {
     "bitmap_texture": ("repeating bitmap texture", "tiled background texture", "image-sliced gallery framing"),
 }
 
+DATED_INDICATOR_FAMILIES = {
+    "skeuomorphic_surface": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "skeuomorphic color-and-surface treatment", "beveled gradient surface system", "beveled panel framing", "skeuomorphic presentation"),
+    "legacy_image_navigation": ("image-sliced navigation", "sprite-based navigation controls", "image-based dropdown arrows"),
+    "rigid_nonresponsive_layout": ("table-based page layout", "fixed-width canvas without mobile reflow", "desktop-width layout scaled down on mobile"),
+    "legacy_typography": ("decorative display font used for body", "unreadably condensed body typography", "body text below 12px"),
+    "bitmap_texture": ("repeating bitmap texture", "tiled background texture", "image-sliced gallery framing"),
+}
+WEAK_DATED_CORROBORATORS = {
+    "typography": ("all-caps branding", "uppercase branding", "mixed heading/body font families", "inconsistent heading/body font families"),
+    "component_consistency": ("repeated image-overlay service cards", "repeated image-overlay cards", "generic image-based menu icon", "deeply nested navigation"),
+    "contemporary_presentation_patterns": ("repeated image-overlay service blocks", "repeated service-card imagery", "repeated image-and-text cards"),
+    "color_visual_consistency": ("earth-tone palette", "low contrast", "limited color palette", "red navigation links"),
+}
 def _dated_indicator_families(note):
-    """Return distinct dated-pattern families; synonyms and repeated instances collapse."""
     norm = str(note or "").casefold()
     return sorted(family for family, indicators in DATED_INDICATOR_FAMILIES.items()
                   if any(indicator in norm for indicator in indicators))
 
-def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
- """Require dimension-specific, named-area measurements plus explicit modern or dated visual indicators."""
- aliases={"header_navigation":("header","navigation","desktop_top","mobile_top","masthead","desktop controls","mobile controls"),
- "hero":("hero","banner"),"main_content":("main content","desktop content","mobile content","desktop sections","mobile sections",
- "desktop section","mobile section","desktop_mid","mobile_mid","desktop_lower","mobile_lower","services","service cards","about"),
- "gallery_portfolio":("gallery","portfolio","project gallery"),"footer_contact":("footer","contact","desktop_bottom","mobile_bottom")}
- dims=(derived_signals.get("design_freshness_evidence") or {}).get("dimensions") or {}
- covered=sum(1 for v in dims.values() if v.get("status")=="evidence_available")
- supported={"modern":[],"dated":[]}; sd={"modern":set(),"dated":set()}; areas={"modern":set(),"dated":set()}; families={"modern":set(),"dated":set()}; rejected=[]
- for cue,answer in cue_answers.items():
-  if str(answer).strip().casefold()!="yes":continue
-  dn=_design_cue_dimension(cue)
-  if not dn:continue
-  side="modern" if cue in MODERN_DESIGN_CUE_DIMENSIONS else "dated"
-  note=str(cue_evidence.get(cue) or ""); found=set()
-  for m in re.finditer(r"\bArea\s*:\s*([^;\n]+)",note,re.I):
-   label=m.group(1).strip().casefold()
-   for area,names in aliases.items():
-    if any(n in label for n in names):found.add(area)
-  norm=note.casefold()
-  for area,names in aliases.items():
-   if any(re.search(r"(?<![a-z0-9_])"+re.escape(n)+r"(?![a-z0-9_])",norm) for n in names):found.add(area)
-  tagged=bool(re.search(r"\d+(?:\.\d+)?",note) and (re.search(r"\bMeasurement\s*:",note,re.I) or any(t in norm for t in DESIGN_DIMENSION_PROPERTIES[dn])))
-  dim=dims.get(dn) or {}
-  obs=[o for o in dim.get("observations") or [] if isinstance(o.get("measurements"),dict) and o["measurements"]]
-  tokens=DESIGN_DIMENSION_PROPERTIES[dn]
-  relevant=[o for o in obs if any(t in " ".join(str(k).casefold() for k in o["measurements"]) for t in tokens)]
-  indicator_ok = (_modern_visual_indicator(cue, dn, note) if side=="modern"
-                  else _dated_visual_indicator(cue, dn, note))
-  if tagged and found and dim.get("status")=="evidence_available" and relevant and indicator_ok:
-   supported[side].append(cue);sd[side].add(dn);areas[side].update(found)
-   if side=="dated": families[side].update(_dated_indicator_families(note))
-  else:
-   reason = ("missing_modern_visual_indicator" if side=="modern" and not indicator_ok
-             else "missing_dated_visual_indicator" if side=="dated" and not indicator_ok
-             else "missing_dimension_specific_area_measurement_evidence")
-   rejected.append({"cue_id":cue,"side":side,"dimension":dn,"reason":reason})
- def enough(side):
-  base = len(supported[side])>=3 and len(sd[side])>=3 and len(areas[side])>=2 and covered>=4
-  return base and (side!="dated" or len(families["dated"])>=3)
- return {"modern_status":"sufficient" if enough("modern") else "insufficient","dated_status":"sufficient" if enough("dated") else "insufficient",
- "modern_supporting_cue_ids":supported["modern"],"dated_supporting_cue_ids":supported["dated"],
- "modern_supporting_dimensions":sorted(sd["modern"]),"dated_supporting_dimensions":sorted(sd["dated"]),
- "modern_named_areas":sorted(areas["modern"]),"dated_named_areas":sorted(areas["dated"]),
- "dated_indicator_families":sorted(families["dated"]),"dated_indicator_family_count":len(families["dated"]),
- "dimensions_with_evidence":covered,"rejected_cues":rejected}
+def _weak_dated_corroborators(note, dimension):
+    norm = str(note or "").casefold()
+    return [indicator for indicator in WEAK_DATED_CORROBORATORS.get(dimension, ())
+            if indicator in norm]
+
+def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
+    """Validate modern and dated evidence separately; family diversity strengthens confidence only."""
+    aliases = {
+        "header_navigation": ("header", "navigation", "desktop_top", "mobile_top", "masthead", "desktop controls", "mobile controls"),
+        "hero": ("hero", "banner"),
+        "main_content": ("main content", "desktop content", "mobile content", "desktop sections", "mobile sections",
+                         "desktop section", "mobile section", "desktop_mid", "mobile_mid", "desktop_lower", "mobile_lower", "services", "service cards", "about"),
+        "gallery_portfolio": ("gallery", "portfolio", "project gallery"),
+        "footer_contact": ("footer", "contact", "desktop_bottom", "mobile_bottom"),
+    }
+    dims = (derived_signals.get("design_freshness_evidence") or {}).get("dimensions") or {}
+    covered = sum(1 for value in dims.values() if value.get("status") == "evidence_available")
+    supported = {"modern": [], "dated": []}
+    sd = {"modern": set(), "dated": set()}
+    areas = {"modern": set(), "dated": set()}
+    rejected, dated_roots, weak_roots = [], {}, {}
+    for cue, answer in cue_answers.items():
+        if str(answer).strip().casefold() != "yes":
+            continue
+        dimension = _design_cue_dimension(cue)
+        if not dimension:
+            continue
+        side = "modern" if cue in MODERN_DESIGN_CUE_DIMENSIONS else "dated"
+        note = str(cue_evidence.get(cue) or "")
+        found = set()
+        for match in re.finditer(r"\bArea\s*:\s*([^;\n]+)", note, re.I):
+            label = match.group(1).strip().casefold()
+            for area, names in aliases.items():
+                if any(name in label for name in names):
+                    found.add(area)
+        norm = note.casefold()
+        for area, names in aliases.items():
+            if any(re.search(r"(?<![a-z0-9_])" + re.escape(name) + r"(?![a-z0-9_])", norm) for name in names):
+                found.add(area)
+        tagged = bool(re.search(r"\d+(?:\.\d+)?", note) and
+                      (re.search(r"\bMeasurement\s*:", note, re.I) or
+                       any(token in norm for token in DESIGN_DIMENSION_PROPERTIES[dimension])))
+        dim = dims.get(dimension) or {}
+        observations = [item for item in dim.get("observations") or []
+                        if isinstance(item.get("measurements"), dict) and item["measurements"]]
+        tokens = DESIGN_DIMENSION_PROPERTIES[dimension]
+        relevant = [item for item in observations
+                    if any(token in " ".join(str(key).casefold() for key in item["measurements"]) for token in tokens)]
+        strong = _dated_indicator_families(note) if side == "dated" else []
+        weak = _weak_dated_corroborators(note, dimension) if side == "dated" else []
+        indicator_ok = (_modern_visual_indicator(cue, dimension, note) if side == "modern" else bool(strong or weak))
+        if tagged and found and dim.get("status") == "evidence_available" and relevant and indicator_ok:
+            sd[side].add(dimension)
+            areas[side].update(found)
+            if side == "modern":
+                supported[side].append(cue)
+            else:
+                supported[side].append(cue)
+                for family in strong:
+                    root = (family, sorted(found)[0])
+                    dated_roots.setdefault(root, {"family": family, "area": root[1], "cue_id": cue})
+                for indicator in weak:
+                    root = (dimension, sorted(found)[0], indicator)
+                    weak_roots.setdefault(root, {"dimension": dimension, "area": root[1],
+                                                 "indicator": indicator, "cue_id": cue})
+        else:
+            reason = ("missing_modern_visual_indicator" if side == "modern" and not indicator_ok
+                      else "weak_dated_indicator_cannot_establish_datedness" if side == "dated" and weak and not strong
+                      else "missing_dated_visual_indicator" if side == "dated" and not indicator_ok
+                      else "missing_dimension_specific_area_measurement_evidence")
+            rejected.append({"cue_id": cue, "side": side, "dimension": dimension, "reason": reason})
+    strong_count, weak_count = len(dated_roots), len(weak_roots)
+    dated_sufficient = strong_count >= 1 and covered >= 4
+    modern_sufficient = (len(supported["modern"]) >= 3 and len(sd["modern"]) >= 3
+                         and len(areas["modern"]) >= 2 and covered >= 4)
+    confidence = ("high" if strong_count >= 2 or (strong_count >= 1 and weak_count >= 2)
+                  else "medium" if strong_count == 1 else "low" if weak_count else "none")
+    families = sorted({item["family"] for item in dated_roots.values()})
+    return {
+        "modern_status": "sufficient" if modern_sufficient else "insufficient",
+        "dated_status": "sufficient" if dated_sufficient else "insufficient",
+        "modern_supporting_cue_ids": supported["modern"], "dated_supporting_cue_ids": supported["dated"],
+        "modern_supporting_dimensions": sorted(sd["modern"]), "dated_supporting_dimensions": sorted(sd["dated"]),
+        "modern_named_areas": sorted(areas["modern"]), "dated_named_areas": sorted(areas["dated"]),
+        "dated_indicator_families": families, "dated_indicator_family_count": len(families),
+        "dated_evidence_roots": list(dated_roots.values()), "dated_evidence_root_count": strong_count,
+        "weak_dated_corroborators": list(weak_roots.values()), "weak_dated_corroborator_count": weak_count,
+        "dated_evidence_confidence": confidence, "dimensions_with_evidence": covered, "rejected_cues": rejected,
+    }
+
 def _design_narrative_consistency(cue_answers, justification):
     """Detect direct disagreement between structured design-age cues and the written rationale."""
     dated_ids = (
@@ -457,11 +518,13 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 mobile_responsive_no = str(cue_answers.get("modern_layout_responsive", "")).strip().casefold() == "no"
                 reason = "mobile_responsiveness_is_not_design_age" if mobile_responsive_no else "dated_design_claim_not_grounded"
                 _uncertain(design, reason,
-                    "A dated result requires at least three independent dated cues, each tied to its corresponding measured dimension and named area, across at least three dimensions and two areas, with four measured dimensions available.")
+                    "No sufficiently specific strong historical pattern was verified. Weak observations may corroborate a strong pattern but cannot establish datedness alone.")
                 design["evidence_gate"]["reconciliation"] = validation
+                design["evidence_gate"]["evidence_confidence"] = validation["dated_evidence_confidence"]
             else:
+                design["evidence_confidence"] = "high" if severity == "none" else validation["dated_evidence_confidence"]
                 design["evidence_gate"] = {"status":"passed",
-                    "basis":("calibrated_modern_evidence" if severity=="none" and calibrated_modern and validation["modern_status"] != "sufficient" else "symmetric_dimension_specific_modern_evidence" if severity=="none" else "symmetric_dimension_specific_dated_evidence"),
+                    "basis":("calibrated_modern_evidence" if severity=="none" and calibrated_modern and validation["modern_status"] != "sufficient" else "symmetric_dimension_specific_modern_evidence" if severity=="none" else "strong_dated_pattern_with_corroboration" if validation["weak_dated_corroborator_count"] else "single_strong_dated_pattern"),
                     "supporting_cue_ids":validation["modern_supporting_cue_ids"] if severity=="none" else validation["dated_supporting_cue_ids"],
                     "reconciliation":validation}
 
