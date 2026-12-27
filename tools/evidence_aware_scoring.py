@@ -77,7 +77,7 @@ def _dated_visual_indicator(cue, dimension, note):
  return any(indicator in norm for indicator in DATED_DESIGN_INDICATORS.get(dimension, ()))
 
 def _design_evidence_validation(cue_answers,cue_evidence,derived_signals):
- """Apply symmetric dimension-specific proof and dated-visual-indicator requirements."""
+ """Require dimension-specific, named-area measurements plus explicit modern or dated visual indicators."""
  aliases={"header_navigation":("header","navigation","desktop_top","mobile_top","masthead","desktop controls","mobile controls"),
  "hero":("hero","banner"),"main_content":("main content","desktop content","mobile content","desktop sections","mobile sections",
  "desktop section","mobile section","desktop_mid","mobile_mid","desktop_lower","mobile_lower","services","service cards","about"),
