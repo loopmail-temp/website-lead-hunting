@@ -692,8 +692,7 @@ def main():
             EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS, _evidence_batch_input_budget,
             build_evidence_batch_prompt, build_synthesis_prompt, build_text_only_messages,
         )
-        from nim_prompt_preflight import run_exact_prompt_preflight
-        from transformers import AutoTokenizer
+        from nim_prompt_preflight import load_nemotron_tokenizer, run_exact_prompt_preflight
 
         max_prompt_tokens = _evidence_batch_input_budget()
         batches = partition_evidence_packet(
@@ -716,10 +715,7 @@ def main():
             cue_id for entries in review.CUE_QUESTIONS.values() for cue_id, _ in entries
         ))
         try:
-            tokenizer = AutoTokenizer.from_pretrained(
-                "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
-                trust_remote_code=True,
-            )
+            tokenizer = load_nemotron_tokenizer()
             preflight = run_exact_prompt_preflight(
                 tokenizer=tokenizer,
                 batches=batches,
