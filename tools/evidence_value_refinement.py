@@ -111,12 +111,38 @@ def _navigation(audit):
                 "status":t.get("status"),"attempt_count":t.get("attempt_count"),"attempt_history":t.get("attempt_history")} for t in tests]})
     return {"viewports":views,"rule":"Timeouts and untested controls are inconclusive; only explicit verified success/failure statuses are conclusive."}
 
+def _hero_text(source):
+    bridge=(source.get("factor_evidence_bridge") or {}).get("hero_imagery") or {}
+    derived=source.get("derived_visual_signals") or {}
+    dom=source.get("browser_dom_ground_truth") or {}
+    out={}
+    for vp in ("desktop","mobile"):
+        hero=(bridge.get("by_viewport") or {}).get(vp) or {}
+        box=hero.get("rendered_box_px") or {}
+        x,y,w,h=(float(box.get(k,0)) for k in ("x","y","width","height"))
+        candidates=[]
+        snap=dom.get(vp) or {}
+        for group in ("headings","text_blocks","links"):
+            for item in snap.get(group) or []:
+                b=item.get("box") or {}
+                bx,by,bw,bh=(float(b.get(k,0)) for k in ("x","y","width","height"))
+                if bw>0 and bh>0 and bx<x+w and by<y+h and bx+bw>x and by+bh>y:
+                    candidates.append({"source":group,"tag":item.get("tag"),"text":str(item.get("text") or "")[:140],"box":b})
+        out[vp]={"hero_box":box,"hero_ocr_status":hero.get("ocr_status"),
+            "hero_ocr_word_box_area_percent":hero.get("ocr_word_box_area_percent"),
+            "hero_ocr_text":str(hero.get("ocr_text") or "")[:1000],
+            "dom_text_intersecting_hero":candidates,
+            "interpretation":"Hero-crop OCR and DOM text geometry are kept separate. OCR-only headline/logo text may be baked into the image; intersecting DOM links can be live HTML overlays. OCR area percentage is not a calibrated dominance threshold.",
+            "visual_confirmation_required":True}
+    out["desktop_dom_heading_crosscheck"]=derived.get("desktop_hero_heading") or {}
+    return out
+
 def build_value_refinement(source):
     return {"schema_version":"value-level-evidence-refinement-v1",
         "contrast":_contrast(source.get("browser_dom_ground_truth")),
         "viewport_target_visibility":_targets(source.get("phase1_layout_diagnostics")),
         "overlap_identity_review":_overlaps(source.get("phase1_layout_diagnostics")),
-        "headline_geometry":_headlines(source.get("ocr_structural_checks")),
+        "headline_geometry":_headlines(source.get("ocr_structural_checks")),\n        "hero_text_provenance":_hero_text(source),
         "navigation_outcomes":_navigation(source.get("interaction_functional_audit")),
         "scope":"offline re-projection of existing capture; no browser actions, NIM requests, scoring, or new replicate",
         "limitations":["Contrast arithmetic is recomputed, but legacy captures do not retain full compositing provenance.",
