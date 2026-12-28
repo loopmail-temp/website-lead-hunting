@@ -41,6 +41,7 @@ def _image_features(path: Path) -> dict:
         # Multi-pass OCR improves sparse headings and dense contact-sheet panels.
         # Passes are performed locally; only extracted words and coordinates reach NIM.
         words = []
+        pass_observations = []
         passes = [(image, 1.0, 11)]
         scale = 1.5
         enhanced = image.convert("L").resize((int(width*scale), int(height*scale)), Image.Resampling.LANCZOS)
@@ -64,6 +65,7 @@ def _image_features(path: Path) -> dict:
                     "box_normalized":[round(x/width,4),round(y/height,4),
                                       round(w/width,4),round(h/height,4)],
                     "ocr_pass":"psm"+str(psm)}
+                pass_observations.append(dict(candidate))
                 token_key=token.casefold()
                 duplicate=False
                 for existing in words:
@@ -135,7 +137,7 @@ def _image_features(path: Path) -> dict:
                 "overlap_policy": "intentional_12_percent_or_greater_overlap_with_adjacent_semantic_bands",
                 "ocr_scale": scale_factor, "ocr_word_count": len(crop_words),
                 "ocr_mean_confidence": round(float(np.mean([w["confidence"] for w in crop_words])), 1) if crop_words else 0,
-                "ocr_text": crop_text[:3500], "ocr_words": crop_words[:180],
+                "ocr_text": crop_text, "ocr_words": crop_words,
             })
         rgb = np.asarray(image)
         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
@@ -162,12 +164,14 @@ def _image_features(path: Path) -> dict:
         stats = ImageStat.Stat(image.convert("L"))
         return {
             "view": path.stem, "dimensions_px": [width, height],
-            "ocr_text": " ".join(item["text"] for item in words)[:6000],
-            "ocr_word_count": len(words), "ocr_words": words[:140],
+            "ocr_text": " ".join(item["text"] for item in words),
+            "ocr_word_count": len(words), "ocr_words": words,
+            "ocr_pass_observation_count": len(pass_observations),
+            "ocr_pass_observations": pass_observations,
             "ocr_passes": ["psm11_original", "psm6_grayscale_upscaled_1_5x"],
             "regional_crop_count": len(regional_crops),
             "regional_crops": regional_crops,
-            "regional_ocr_text": " ".join(regional_text_parts)[:9000],
+            "regional_ocr_text": " ".join(regional_text_parts),
             "ocr_mean_confidence": round(float(np.mean([w["confidence"] for w in words])), 1) if words else 0,
             "typography": {
                 "median_word_height_px": round(float(np.median(heights)), 1) if heights else 0,
