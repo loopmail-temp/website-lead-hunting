@@ -40,6 +40,27 @@ class TokenAwarePipelineTests(unittest.TestCase):
                                        "hero": {"caption": "Stone patio"}}
         }
 
+    def test_canonical_reference_and_registry_value_stay_in_same_batch(self):
+        packet = {
+            "views": {
+                "desktop_top": {"$evidence_ref": "ev_shared", "$occurrence_path": "$.views.desktop_top"},
+                "desktop_mid": {"$evidence_ref": "ev_shared", "$occurrence_path": "$.views.desktop_mid"},
+                "mobile_top": {"ocr_text": "independent evidence " * 600},
+            },
+            "$canonical_evidence_objects": {
+                "ev_shared": {"canonical_path": "$.views.desktop_top",
+                              "sha256": "a" * 64,
+                              "value": {"ocr_text": "shared canonical OCR " * 300}}
+            },
+        }
+        batches = partition_evidence_packet(packet, max_tokens=1800, reserved_tokens=300)
+        shared_batches = set()
+        for batch in batches:
+            if any(atom.get("dependency_group") == "ev_shared" for atom in batch["atoms"]):
+                shared_batches.add(batch["batch_index"])
+        self.assertEqual(len(shared_batches), 1)
+        self.assertEqual(reconstruct_evidence_packet(batches), packet)
+
     def test_partition_respects_token_budget_and_reconstructs_exactly(self):
         packet = self.fixture()
         batches = partition_evidence_packet(packet, max_tokens=1800, reserved_tokens=300)
