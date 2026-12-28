@@ -3,6 +3,7 @@ import sys, unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT/"tools"))
 from evidence_reduction_experiment import build_reduced_packet, VIEWS, REQUIRED
+from evidence_cue_sufficiency_audit import audit
 
 class EvidenceReductionTests(unittest.TestCase):
     def sample(self):
@@ -30,6 +31,32 @@ class EvidenceReductionTests(unittest.TestCase):
         self.assertNotIn("phase1_layout_measurements",reduced["browser_dom_ground_truth"]["mobile"])
         self.assertNotIn("interaction_evidence",reduced["factor_evidence"])
         self.assertNotIn("interactions",reduced["factor_evidence"]["factor_evidence_bridge"])
+
+    def test_reduced_packet_retains_cue_critical_measurements(self):
+        packet=self.sample()
+        packet["design_freshness_evidence"]={"dimensions":{"typography":{"observations":[{"viewport":"desktop"}]}}}
+        packet["mobile_layout_geometry"]={"horizontal_overflow_px":0}
+        packet["phase1_layout_diagnostics"]={"profiles":[{"profile":{"name":"mobile"},"touch_target_summary":{"below_44x44":2},"interactive_targets":[{"index":1,"box":{"y":20},"hitbox_at_least_44x44":False}],"overlap_samples":[],"landmarks":[{"tag":"NAV","text":"Menu","box":{}}]}]}
+        packet["ocr_structural_checks"]={"mobile":{"accessibility_overlaps":[],"floating_accessibility_candidates":[],"bootstrap_dependency_evidence":False,"bootstrap_integrity_state":"not_applicable"}}
+        packet["derived_visual_signals"]["image_region_metrics"]={"region_count":1,"regions":[{"view":"mobile_top","cv":{"laplacian_variance_sharpness_proxy":100}}],"blur_assessment":{"state":"no"}}
+        reduced,_=build_reduced_packet(packet)
+        self.assertIn("design_freshness_evidence",reduced)
+        self.assertIn("mobile_layout_geometry",reduced)
+        self.assertIn("phase1_layout_diagnostics",reduced)
+        self.assertEqual(reduced["phase1_layout_diagnostics"]["profiles"][0]["touch_target_summary"]["below_44x44"],2)
+        self.assertIn("accessibility_overlaps",reduced["ocr_structural_checks"]["mobile"])
+        self.assertIn("derived_image_region_metrics",reduced)
+        self.assertEqual(reduced["derived_image_region_metrics"]["regions"][0]["cv"]["laplacian_variance_sharpness_proxy"],100)
+
+    def test_production_cue_inventory_is_complete_and_known_gaps_are_explicit(self):
+        result=audit({}, {})
+        self.assertEqual(result["cue_count"],58)
+        self.assertTrue(result["all_cues_mapped"])
+        by_id={row["cue_id"]:row for row in result["cue_rows"]}
+        self.assertEqual(by_id["generic_stock_photo"]["status"],"unassessable_in_both")
+        self.assertEqual(by_id["mobile_menu_layout_failure"]["status"],"unassessable_in_both")
+        self.assertEqual(by_id["small_tap_targets"]["status"],"source_packet_insufficient")
+        self.assertIn("interactions",result["factor_level_evidence"])
 
     def test_offline_experiment_never_scores_or_calls_nim(self):
         _,audit=build_reduced_packet(self.sample())
