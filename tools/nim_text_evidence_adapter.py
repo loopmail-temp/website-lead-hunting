@@ -1234,6 +1234,8 @@ def _cue_prompt() -> str:
     }
     return (
         "Assess this local-business website using the production cue inventory below from OCR/DOM/CV text evidence only. "
+        "The packet retains complete Phase 1 layout diagnostics for auditability; those records are explicitly diagnostic_only "
+        "and must not independently change factor severity or production score arithmetic. "
         "The packet represents twelve distinct locally captured views as OCR/CV text records; no screenshot image bytes are sent to NIM. Views: desktop_top, desktop_mid, desktop_lower, desktop_bottom, mobile_top, mobile_mid, mobile_lower, mobile_bottom, desktop_scroll_sequence, mobile_scroll_sequence, desktop_bottom_text_detail, and mobile_bottom_text_detail, plus structured OCR/CV/DOM evidence. Browser DOM snapshots are named desktop and mobile. Cite only exact supplied view keys in cue_evidence. The twelve valid keys are desktop_top, desktop_mid, desktop_lower, desktop_bottom, mobile_top, mobile_mid, mobile_lower, mobile_bottom, desktop_scroll_sequence, mobile_scroll_sequence, desktop_bottom_text_detail, and mobile_bottom_text_detail. Each view also includes overlapping regional OCR crops for header/navigation, hero, content, and footer/contact. Use crop-level OCR to resolve small text; retain parent-view and crop coordinates, and do not count repeated overlap text as independent evidence. Use only OCR/CV/DOM evidence; do not claim to inspect screenshots. The packet contains Tesseract OCR words "
         "with coordinates/confidence, local CV measurements, and browser DOM ground truth. "
         "Use the exact production cue IDs and question meanings. For each cue answer yes, no, or not_visible. "
