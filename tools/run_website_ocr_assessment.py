@@ -1255,10 +1255,26 @@ def main():
     for replicate in range(1,args.replicates+1):
         current_replicate=replicate
         response=review.request_nim(nim_api_key,None,None)
-        REQUEST_LOG.append({"request_number":replicate,"status":"success","returned_model":response.get("model"),
-            "image_payloads_sent":False,"content_type":"plain_text_string",
-            "usage":response.get("usage") or {},"replicate":replicate,
-            "evidence_delivery_audit":response.get("evidence_delivery_audit")})
+        subcalls=(response.get("multicall_audit") or {}).get("requests") or []
+        if subcalls:
+            for call_index,subcall in enumerate(subcalls,1):
+                REQUEST_LOG.append({
+                    "request_number":"R"+str(replicate)+"-"+str(call_index),
+                    "request_kind":subcall.get("request_kind"),
+                    "status":"success",
+                    "returned_model":subcall.get("model") or response.get("model"),
+                    "image_payloads_sent":False,
+                    "content_type":"plain_text_string",
+                    "usage":subcall.get("usage") or {},
+                    "replicate":replicate,
+                    "batch_index":subcall.get("batch_index"),
+                    "evidence_delivery_audit":response.get("evidence_delivery_audit"),
+                })
+        else:
+            REQUEST_LOG.append({"request_number":replicate,"status":"success","returned_model":response.get("model"),
+                "image_payloads_sent":False,"content_type":"plain_text_string",
+                "usage":response.get("usage") or {},"replicate":replicate,
+                "evidence_delivery_audit":response.get("evidence_delivery_audit")})
         factor_assessments={}
         for factor,answer in (response.get("answers") or {}).items():
             choice=answer.get("choice")
