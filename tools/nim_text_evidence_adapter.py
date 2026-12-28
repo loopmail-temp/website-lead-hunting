@@ -1334,8 +1334,29 @@ def build_nim_prompt_packet(packet: dict) -> dict:
             reconstructed = " ".join(
                 str(item.get("text") or "") for item in words if isinstance(item, dict)
             )
-            if any(not isinstance(item, dict) for item in words) or reconstructed != view["ocr_text"]:
-                raise ValueError(f"Derived OCR text does not match retained OCR words: {view_id}")
+            if any(not isinstance(item, dict) for item in words):
+                raise ValueError(f"Derived OCR words are malformed: {view_id}")
+            derived_text = view["ocr_text"]
+            if derived_text != reconstructed:
+                # Capture adds a machine-generated structured rubric JSON block after
+                # the literal OCR transcript. Preserve it as structured evidence, but
+                # only when the OCR prefix is byte-for-byte reconstructed and the
+                # suffix is valid JSON. Any other mismatch remains fail-closed.
+                marker = "\\nSTRUCTURED OCR RUBRIC CHECKS: "
+                expected_prefix = reconstructed + marker
+                if not isinstance(derived_text, str) or not derived_text.startswith(expected_prefix):
+                    raise ValueError(f"Derived OCR text does not match retained OCR words: {view_id}")
+                suffix = derived_text[len(expected_prefix):]
+                try:
+                    structured_checks = json.loads(suffix)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"Structured OCR rubric checks are not valid JSON: {view_id}") from exc
+                if not isinstance(structured_checks, dict):
+                    raise ValueError(f"Structured OCR rubric checks must be an object: {view_id}")
+                existing = view.get("structured_ocr_rubric_checks")
+                if existing is not None and existing != structured_checks:
+                    raise ValueError(f"Conflicting structured OCR rubric checks: {view_id}")
+                view["structured_ocr_rubric_checks"] = structured_checks
             view.pop("ocr_text")
             derived_omissions.append(f"$.views.{view_id}.ocr_text")
 
