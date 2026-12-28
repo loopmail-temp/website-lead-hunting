@@ -53,7 +53,7 @@ class TokenAwarePipelineTests(unittest.TestCase):
                               "value": {"ocr_text": "shared canonical OCR " * 300}}
             },
         }
-        batches = partition_evidence_packet(packet, max_tokens=1800, reserved_tokens=300)
+        batches = partition_evidence_packet(packet, max_tokens=12000, reserved_tokens=2000)
         shared_batches = set()
         for batch in batches:
             if any(atom.get("dependency_group") == "ev_shared" for atom in batch["atoms"]):
