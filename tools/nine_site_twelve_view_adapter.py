@@ -68,7 +68,9 @@ def _confidence_summary(words: list[dict]) -> dict:
 def _add_document_coordinates(record: dict, offset_y: int) -> None:
     """Retain screenshot-local boxes and add page-document coordinates."""
     record["document_offset_y_px"] = int(offset_y)
-    for word in record.get("ocr_words") or []:
+    coordinate_word_sets = [record.get("ocr_words") or [], record.get("alternate_ocr_words") or [],
+                            record.get("ocr_pass_observations") or []]
+    for word in (item for word_set in coordinate_word_sets for item in word_set):
         box = word.get("box_px") or [0, 0, 0, 0]
         if len(box) == 4:
             word["viewport_box_px"] = list(box)
@@ -182,22 +184,28 @@ def _prepare_pilot_evidence(packet: dict, audit: dict, manifest: dict,
             raise RuntimeError(f"Missing OCR evidence record for {name}")
         raw_words = [item for item in (record.get("ocr_words") or [])
                      if isinstance(item, dict)]
-        primary_words = [item for item in raw_words if item.get("ocr_pass") == "psm11"]
-        alternate_words = [item for item in raw_words if item.get("ocr_pass") == "psm6"]
-        record["raw_combined_ocr_word_count"] = record.get("ocr_word_count", len(raw_words))
+        pass_observations = [item for item in (record.get("ocr_pass_observations") or raw_words)
+                             if isinstance(item, dict)]
+        primary_words = [item for item in pass_observations if item.get("ocr_pass") == "psm11"]
+        alternate_words = [item for item in pass_observations if item.get("ocr_pass") == "psm6"]
+        if not primary_words and not alternate_words:
+            primary_words = raw_words
+        record["ocr_pass_observations"] = pass_observations
+        record["raw_combined_ocr_word_count"] = len(pass_observations)
         record["ocr_pass_selection"] = {
             "primary": "psm11",
-            "secondary_retained_for_audit_only": "psm6",
+            "secondary_retained_in_full": "psm6",
             "reason": (
-                "The full-frame PSM6 pass added substantially more low-confidence tokens "
-                "on this pilot. PSM11 is the canonical full-frame transcript; crop-level "
-                "PSM6 remains available separately."
+                "PSM11 remains the preferred full-frame transcript for readability, while "
+                "every PSM6 full-frame observation is retained with confidence and coordinates "
+                "so alternate readings can inform inference and be independently reviewed."
             ),
         }
         record["alternate_ocr_pass"] = _confidence_summary(alternate_words)
-        record["alternate_ocr_words"] = alternate_words[:140]
+        record["alternate_ocr_words"] = alternate_words
+        record["alternate_ocr_text"] = " ".join(str(item.get("text") or "") for item in alternate_words)
         record["ocr_words"] = primary_words
-        record["ocr_text"] = " ".join(str(item.get("text") or "") for item in primary_words)[:6000]
+        record["ocr_text"] = " ".join(str(item.get("text") or "") for item in primary_words)
         record["ocr_word_count"] = len(primary_words)
         record["ocr_mean_confidence"] = _confidence_summary(primary_words)["mean_confidence"]
         record["ocr_quality"] = _confidence_summary(primary_words)
@@ -228,8 +236,8 @@ def _prepare_pilot_evidence(packet: dict, audit: dict, manifest: dict,
                 "region_type": "derived_bottom_detail",
                 "ocr_word_count": len(primary_words),
                 "ocr_mean_confidence": record["ocr_mean_confidence"] or 0,
-                "ocr_text": record["ocr_text"][:3500],
-                "ocr_words": primary_words[:180],
+                "ocr_text": record["ocr_text"],
+                "ocr_words": primary_words,
             }]
             record["regional_crop_count"] = 1
             confidence_by_view[name] = record["ocr_quality"]
@@ -271,7 +279,7 @@ def _prepare_pilot_evidence(packet: dict, audit: dict, manifest: dict,
         "derived_contact_sheets_excluded_from_ocr": list(DERIVED_ONLY_VIEWS),
         "all_primary_views_present": all(name in packet["views"] for name in PRIMARY_VIEWPORT_VIEWS),
         "primary_full_frame_ocr_pass": "psm11",
-        "secondary_full_frame_pass": "psm6 retained in alternate_ocr_words, not canonical transcript",
+        "secondary_full_frame_pass": "psm6 retained in full in alternate_ocr_words and ocr_pass_observations",
         "regional_ocr_pass": "psm6",
         "primary_view_confidence": confidence_by_view,
         "aggregate_primary_view_quality": aggregate_quality,
@@ -295,7 +303,7 @@ def _prepare_pilot_evidence(packet: dict, audit: dict, manifest: dict,
     }
     packet.setdefault("interpretation_rules", []).extend([
         "The desktop/mobile scroll-sequence contact sheets are visual-review aids only and are excluded from OCR transcripts.",
-        "OCR primary full-frame transcript uses PSM11; PSM6 full-frame tokens are retained separately as alternatives, not merged into the canonical transcript.",
+        "OCR retains every PSM11 and PSM6 full-frame observation with confidence and coordinates. PSM11 is the preferred transcript; PSM6 remains available as alternate readings, not discarded.",
         "Regional crop IDs identify fixed viewport-coordinate bands, not semantic page elements. Use DOM text and element geometry for semantic attribution.",
         "Word records retain viewport-local boxes and document-coordinate boxes; use document coordinates to recognize repeated content across overlapping scroll captures.",
         "Mobile layout geometry contains measurements, not a WCAG pass/fail verdict.",
