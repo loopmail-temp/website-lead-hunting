@@ -153,7 +153,7 @@ def test_deduplication_preserves_all_twelve_view_keys_and_inventory():
         "desktop_scroll_sequence", "mobile_scroll_sequence",
         "desktop_bottom_text_detail", "mobile_bottom_text_detail",
     )
-    shared = {"measurement": "identical capture metadata", "viewport": [1440, 900]}
+    shared = {"measurement": "identical capture metadata", "viewport": [1440, 900], "note": "x" * 300}
     source = {
         "views": {name: {"capture": dict(shared), "ocr_text": f"unique evidence {name}"}
                   for name in view_ids},
