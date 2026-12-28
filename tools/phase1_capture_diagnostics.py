@@ -32,7 +32,15 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
       const visibleCandidates = candidates.filter(visible);
       const targets = visibleCandidates.slice(0,500).map((el,index) => {
         const r = rect(el), x = r.x + r.width/2, y = r.y + r.height/2;
+        const viewportIntersection={x:round(Math.max(0,Math.min(r.right,innerWidth)-Math.max(r.x,0))),
+          y:round(Math.max(0,Math.min(r.bottom,innerHeight)-Math.max(r.y,0)))};
+        const intersectsViewport=viewportIntersection.x>0&&viewportIntersection.y>0;
         const centerInViewport=x>=0&&x<innerWidth&&y>=0&&y<innerHeight;
+        const identity={tag:el.tagName,id:el.id||null,class_name:String(el.className||'').slice(0,120),
+          role:el.getAttribute('role'),aria_label:el.getAttribute('aria-label'),
+          href:el.getAttribute('href'),type:el.getAttribute('type')};
+        const parentChain=[];for(let p=el.parentElement,depth=0;p&&p!==document.documentElement&&depth<5;p=p.parentElement,depth++)
+          parentChain.push({tag:p.tagName,id:p.id||null,class_name:String(p.className||'').slice(0,100)});
         const hit = centerInViewport?document.elementFromPoint(x,y):null;
         const insetX=Math.min(3,Math.max(0,r.width/4)), insetY=Math.min(3,Math.max(0,r.height/4));
         const points=[[x,y],[r.x+insetX,r.y+insetY],[r.right-insetX,r.y+insetY],
@@ -51,7 +59,8 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
               overflowX:s.overflowX,overflowY:s.overflowY,clipPath:s.clipPath,box:rect(p)});
         }
         return {index,tag:el.tagName,role:el.getAttribute('role'),text:(el.innerText||el.getAttribute('aria-label')||el.value||'').trim().replace(/\\s+/g,' ').slice(0,100),
-          box:r,hitbox_at_least_44x44:r.width>=44&&r.height>=44,
+          identity,parent_chain:parentChain,box:r,viewport_intersection:viewportIntersection,
+          intersects_viewport:intersectsViewport,hitbox_at_least_44x44:r.width>=44&&r.height>=44,
           center_hit_test_reachable:!!hit&&(hit===el||el.contains(hit)),
           hit_test_reachable:hitTests.some(p=>p.in_viewport&&p.reaches_target),
           hit_test_status:!hitTests.some(p=>p.in_viewport)?"offscreen_not_tested":
@@ -77,8 +86,17 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
         const a=targets[i].box,b=targets[j].box;
         const w=Math.max(0,Math.min(a.right,b.right)-Math.max(a.x,b.x));
         const h=Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y));
-        if(w>1&&h>1) overlaps.push({a:targets[i].index,b:targets[j].index,
-          intersection_px:{width:round(w),height:round(h),area:round(w*h)}});
+        if(w>1&&h>1) {
+          const aEl=visibleCandidates[targets[i].index],bEl=visibleCandidates[targets[j].index];
+          let common=null;for(let p=aEl?.parentElement;p;p=p.parentElement){if(p===bEl||p.contains(bEl)){common=p;break;}}
+          const aContains=!!aEl?.contains(bEl),bContains=!!bEl?.contains(aEl);
+          overlaps.push({a:targets[i].index,b:targets[j].index,
+            a_identity:targets[i].identity,b_identity:targets[j].identity,
+            relationship:aContains?'a_contains_b':bContains?'b_contains_a':common?'shared_ancestor':'no_shared_element_ancestor_detected',
+            common_ancestor:common?{tag:common.tagName,id:common.id||null,class_name:String(common.className||'').slice(0,100)}:null,
+            same_hit_target:targets[i].hit_test_tag===targets[j].hit_test_tag,
+            intersection_px:{width:round(w),height:round(h),area:round(w*h)}});
+        }
       }
       const gaps=[];
       for(let i=0;i<targets.length;i++) for(let j=i+1;j<targets.length;j++) {
@@ -109,6 +127,9 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
         close_spacing_count:gaps.length,close_spacing_samples:gaps.slice(0,160),
         touch_target_summary:{at_least_44x44:targets.filter(x=>x.hitbox_at_least_44x44).length,
           below_44x44:targets.filter(x=>!x.hitbox_at_least_44x44).length,
+          viewport_intersecting:targets.filter(x=>x.intersects_viewport).length,
+          viewport_intersecting_below_44x44:targets.filter(x=>x.intersects_viewport&&!x.hitbox_at_least_44x44).length,
+          offscreen_not_tested:targets.filter(x=>!x.intersects_viewport).length,
           unreachable:targets.filter(x=>x.hit_test_status==="blocked_at_sampled_points").length,
           offscreen_not_tested:targets.filter(x=>x.hit_test_status==="offscreen_not_tested").length,
           clipping_ancestor_targets:targets.filter(x=>x.clipping_ancestors.length).length,
