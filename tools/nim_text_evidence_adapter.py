@@ -928,6 +928,41 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str, cap
 
 
 
+
+def reconcile_design_freshness_consistency(cue_answers: dict, justification: str,
+                                           model_reconciliation: dict | None,
+                                           design_ids: list[str]) -> dict:
+    """Flag contradictory dated-cue and narrative claims without choosing a side."""
+    model_reconciliation = model_reconciliation if isinstance(model_reconciliation, dict) else {}
+    dated_positive = [cue_id for cue_id in design_ids if cue_answers.get(cue_id) == "yes"]
+    narrative = str(justification or "")
+    says_no_dated = bool(re.search(
+        r"\\b(no dated (?:design|visual|style|pattern)|dated design is not established|no evidence of a dated|not dated)\\b",
+        narrative, re.I))
+    says_dated = bool(re.search(
+        r"\\b(dated (?:design|visual identity|style|patterns?) is (?:clearly )?(?:present|established)|clearly dated|pervasive dated)\\b",
+        narrative, re.I))
+    conflict = bool((dated_positive and says_no_dated) or (not dated_positive and says_dated))
+    status = ("structured_narrative_conflict" if conflict else
+              str(model_reconciliation.get("status") or
+                  ("insufficient_evidence" if any(cue_answers.get(cid) == "not_visible"
+                                                   for cid in design_ids) else "consistent")))
+    return {
+        "status": status,
+        "dated_positive_cues": dated_positive,
+        "modern_positive_cues": list(model_reconciliation.get("modern_positive_cues") or [])[:12],
+        "dated_pattern_families": list(model_reconciliation.get("dated_pattern_families") or [])[:12],
+        "named_areas": list(model_reconciliation.get("named_areas") or [])[:12],
+        "model_explanation": str(model_reconciliation.get("explanation") or "")[:1200],
+        "narrative_conflict_detected": conflict,
+        "narrative_says_no_dated_design": says_no_dated,
+        "narrative_says_dated_design": says_dated,
+        "interpretation": ("Keep design_freshness blocked; neither judgment overrides the other."
+                           if conflict else "No structured-versus-narrative conflict detected by the consistency check."),
+    }
+
+
+
 def _bounded_prompt_value(value, depth: int = 0):
     """Bound nested evidence objects before serialization into a provider prompt."""
     if depth >= 7:
@@ -1520,35 +1555,10 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         }
         design_ids = [cue_id for group_name in ("design_freshness_desktop", "design_freshness_mobile")
                       for cue_id, _ in review.CUE_QUESTIONS.get(group_name, [])]
-        dated_positive = [cue_id for cue_id in design_ids if cue_answers.get(cue_id) == "yes"]
         justification = str(parsed.get("design_freshness_justification") or "")
-        dated_negative_narrative = bool(re.search(
-            r"\\b(no dated (?:design|visual|style|pattern)|dated design is not established|no evidence of a dated|not dated)\\b",
-            justification, re.I))
-        dated_positive_narrative = bool(re.search(
-            r"\\b(dated (?:design|visual identity|style|patterns?) is (?:clearly )?(?:present|established)|clearly dated|pervasive dated)\\b",
-            justification, re.I))
-        model_reconciliation = parsed.get("design_freshness_reconciliation")
-        if not isinstance(model_reconciliation, dict):
-            model_reconciliation = {}
-        conflict = bool((dated_positive and dated_negative_narrative) or
-                        (not dated_positive and dated_positive_narrative))
-        reconciliation_status = ("structured_narrative_conflict" if conflict else
-                                 str(model_reconciliation.get("status") or
-                                     ("insufficient_evidence" if any(
-                                         cue_answers.get(cid) == "not_visible" for cid in design_ids)
-                                      else "consistent")))
-        design_reconciliation = {
-            "status": reconciliation_status,
-            "dated_positive_cues": dated_positive,
-            "modern_positive_cues": list(model_reconciliation.get("modern_positive_cues") or [])[:12],
-            "dated_pattern_families": list(model_reconciliation.get("dated_pattern_families") or [])[:12],
-            "named_areas": list(model_reconciliation.get("named_areas") or [])[:12],
-            "model_explanation": str(model_reconciliation.get("explanation") or "")[:1200],
-            "narrative_conflict_detected": conflict,
-            "interpretation": ("Keep design_freshness blocked; neither judgment overrides the other."
-                               if conflict else "No structured-versus-narrative conflict detected by the consistency check."),
-        }
+        design_reconciliation = reconcile_design_freshness_consistency(
+            cue_answers, justification, parsed.get("design_freshness_reconciliation"), design_ids)
+        conflict = design_reconciliation["narrative_conflict_detected"]
         if conflict:
             print(json.dumps({"event": "design_freshness_structured_narrative_conflict",
                               "dated_positive_cues": dated_positive[:20],
