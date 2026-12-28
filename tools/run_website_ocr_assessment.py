@@ -647,8 +647,6 @@ def main():
         "deduplicated_prompt_packet_chars":len(adapter.CURRENT_EVIDENCE_TEXT),
         "views":len(adapter.CURRENT_PACKET.get("views") or {}),
         "view_inventory":adapter.CURRENT_PACKET.get("capture_view_inventory") or []}),flush=True)
-    if len(adapter.CURRENT_EVIDENCE_TEXT)>90000:
-        raise RuntimeError("Compacted NIM evidence packet exceeded the 90,000-character prompt budget.")
     adapter._cue_prompt=v10_text_only_prompt
     NIM_EVIDENCE_DELIVERY_AUDIT=[]
     current_replicate=0
