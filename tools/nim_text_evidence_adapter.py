@@ -1854,10 +1854,10 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             )
             prompt = synthesis_prefix + _cue_prompt(evidence_text=synthesis_json)
             estimated = estimate_tokens(prompt) + 8192
-            if estimated > max_prompt_tokens:
+            if estimated > max_request_tokens:
                 raise ValueError(
                     f"Final synthesis prompt preflight exceeded the {max_request_tokens}-token total request budget "
-                    f"safety budget ({estimated}); no evidence will be truncated."
+                    f"({estimated}); no evidence will be truncated."
                 )
             payload, response_text = _post_text(
                 api_key, prompt, 8192, request_kind="final_cue_synthesis"
