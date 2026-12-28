@@ -23,7 +23,8 @@ KNOWN_UNASSESSABLE = {
  "generic_stock_photo":"No independent image provenance or human-reference evidence is present; captions do not establish stock-photo origin.",
  "blank_logo_content_placeholders":"The text-only packet has no explicit empty-slot detector or raw screenshot evidence for proving a visible placeholder grid.",
  "large_blank_placeholder_module":"The text-only packet has no explicit DOM/pixel measurement identifying an empty media module interrupting content.",
- "mobile_menu_layout_failure":"The mobile navigation control was tapped, but expanded_state is unverified and no expanded menu geometry/OCR was captured."
+ "mobile_menu_layout_failure":"The mobile navigation control was tapped, but expanded_state is unverified and no expanded menu geometry/OCR was captured.",
+ "mobile_navigation_clipped":"The mobile navigation remained collapsed; without verified expanded-state geometry/OCR, the link row cannot be checked for clipping or reachability."
 }
 
 def paths_for(group,cue):
