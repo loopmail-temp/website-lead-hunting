@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import copy
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import nim_text_evidence_adapter as adapter
+
+
+class CanonicalEvidenceReferenceTests(unittest.TestCase):
+    def make_packet(self):
+        repeated = {
+            "ocr_text": "A complete repeated OCR passage with enough characters to qualify.",
+            "ocr_words": [{"text": "Contact", "box_px": [10, 20, 50, 12], "confidence": 98.0}],
+            "source": {"view": "desktop_top", "region": "header", "coordinates": [10, 20, 60, 12]},
+        }
+        return {
+            "candidate_id": "fixture-candidate",
+            "views": {
+                "desktop_top": {"ocr": repeated, "datedness": {"cue": "legacy navigation", "source_view": "desktop_top"}},
+                "desktop_mid": {"ocr": copy.deepcopy(repeated), "datedness": {"cue": "dated divider", "source_view": "desktop_mid"}},
+                "desktop_lower": {"ocr_text": "Unique lower page evidence."},
+                "desktop_bottom": {"ocr_text": "Unique desktop footer evidence."},
+                "mobile_top": {"ocr_text": "Unique mobile top evidence."},
+                "mobile_mid": {"ocr_text": "Unique mobile mid evidence."},
+                "mobile_lower": {"ocr_text": "Unique mobile lower evidence."},
+                "mobile_bottom": {"ocr_text": "Unique mobile footer evidence."},
+                "desktop_scroll_sequence": {"positions": [0, 900, 1800]},
+                "mobile_scroll_sequence": {"positions": [0, 700, 1400]},
+                "desktop_bottom_text_detail": {"ocr_text": "Small dated footer text at x=18 y=790."},
+                "mobile_bottom_text_detail": {"ocr_text": "Small dated footer text at x=12 y=810."},
+            },
+            "datedness_evidence": {
+                "indicator": "legacy gradient and compact navigation",
+                "source_locations": [
+                    {"view": "desktop_top", "path": "$.views.desktop_top.ocr"},
+                    {"view": "desktop_mid", "path": "$.views.desktop_mid.ocr"},
+                ],
+            },
+        }
+
+    def test_all_references_reconstruct_exact_original_packet(self):
+        original = self.make_packet()
+        compacted = adapter.compact_evidence_packet(original)
+        restored = adapter.resolve_evidence_references(compacted)
+        expected = copy.deepcopy(original)
+        expected["screenshots_sent_to_nim"] = False
+        expected["image_payloads_sent_to_nim"] = False
+        expected["capture_view_inventory"] = list(original["views"])
+        self.assertEqual(restored, expected)
+        self.assertEqual(list(restored["views"]), list(original["views"]))
+        self.assertEqual(len(restored["views"]), 12)
+        self.assertEqual(restored["datedness_evidence"], original["datedness_evidence"])
+
+    def test_references_keep_canonical_and_occurrence_source_locations(self):
+        compacted = adapter.compact_evidence_packet(self.make_packet())
+        references = []
+        def walk(value):
+            if isinstance(value, dict):
+                if "$evidence_ref" in value:
+                    references.append(value)
+                for child in value.values():
+                    walk(child)
+            elif isinstance(value, list):
+                for child in value:
+                    walk(child)
+        walk(compacted)
+        self.assertTrue(references)
+        for reference in references:
+            self.assertTrue(reference["$occurrence_path"].startswith("$."))
+            record = compacted["$canonical_evidence_objects"][reference["$evidence_ref"]]
+            self.assertTrue(record["canonical_path"].startswith("$."))
+            self.assertEqual(len(record["sha256"]), 64)
+
+    def test_field_size_audit_reports_exact_repeats_without_mutating_packet(self):
+        packet = self.make_packet()
+        before = copy.deepcopy(packet)
+        report = adapter.evidence_size_audit(packet)
+        self.assertEqual(packet, before)
+        self.assertIn("views", report["top_level_fields"])
+        self.assertGreater(report["exact_repeat_count"], 0)
+        self.assertGreater(report["exact_repeat_characters"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
