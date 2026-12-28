@@ -1399,7 +1399,7 @@ def _evidence_text() -> str:
     )
 
 
-def _cue_prompt() -> str:
+def _cue_prompt(evidence_text: str | None = None) -> str:
     import nim_visual_review as review
     questions = {
         group: [{"id": cue_id, "question": question} for cue_id, question in entries]
@@ -1449,7 +1449,7 @@ def _cue_prompt() -> str:
         "design_freshness_justification:string,design_freshness_reconciliation:{status:consistent|structured_narrative_conflict|insufficient_evidence,dated_positive_cues:[],modern_positive_cues:[],dated_pattern_families:[],named_areas:[],explanation:string},project_timing:{...},mobile_overflow:{...},"
         "image_text_obstruction:{...},large_blank_section_gap:{...},"
         "interaction_behavior_assessment:{choice:none|minor|moderate|severe|uncertain|not_applicable,evidence:string}}"
-        "\nEVIDENCE PACKET:\n" + _evidence_text()
+        "\nEVIDENCE PACKET:\n" + (evidence_text if evidence_text is not None else _evidence_text())
     )
 
 
@@ -1542,123 +1542,157 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     import nim_visual_cue_calibration_v9 as v9
 
     def request_nim(_api_key, state, assets):
-        payload, response_text = _post_text(api_key, _cue_prompt(), 8192, state, assets)
-        parsed = _parse_json(response_text, lambda obj: isinstance(obj, dict))
-        cue_answers, cue_evidence = parsed.get("cue_answers") or {}, parsed.get("cue_evidence") or {}
+        """Analyze one replicate through bounded evidence calls and one cue synthesis."""
+        from nim_token_aware_pipeline import (
+            estimate_tokens, run_multicall_pipeline,
+        )
         all_ids = [cue_id for group in review.CUE_QUESTIONS.values() for cue_id, _ in group]
-        recovered_cues = []
-        for cue_id in all_ids:
-            evidence_text = str(cue_evidence.get(cue_id) or "").casefold()
-            choice = str(cue_answers.get(cue_id) or "").casefold().strip()
-            reason = None
-            if choice not in {"yes", "no", "not_visible"}:
-                reason = "NIM omitted or returned an invalid cue choice."
-            elif not str(cue_evidence.get(cue_id) or "").strip():
-                reason = "NIM omitted the supporting evidence note."
-            elif any(token in evidence_text for token in ("desktop_bottom_view", "mobile_bottom_view")):
-                reason = "NIM cited a capture view name that is not in the twelve-view evidence packet."
-            if reason:
-                choice = "not_visible"
-                cue_evidence[cue_id] = "Unverified: " + reason + " This cue is not scored as present or absent."
-                recovered_cues.append(cue_id)
-            cue_answers[cue_id] = choice
-        if recovered_cues:
-            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "primary_cues",
-                              "count": len(recovered_cues), "cue_ids": recovered_cues[:30]}), flush=True)
-        cue_answers, cue_evidence, guarded_cues = _sanitize_cue_evidence(cue_answers, cue_evidence, review)
-        factors, desktop, mobile = v9.cue_factor_severities(cue_answers)
-        factor_cues = {
-            "hero_imagery": [x[0] for x in review.CUE_QUESTIONS.get("hero_imagery", [])],
-            "image_quality": [x[0] for x in review.CUE_QUESTIONS.get("image_quality", [])],
-            "broken_images": [x[0] for x in review.CUE_QUESTIONS.get("broken_images", [])],
-            "design_freshness": [x[0] for x in review.CUE_QUESTIONS.get("design_freshness_desktop", [])]
-                + [x[0] for x in review.CUE_QUESTIONS.get("design_freshness_mobile", [])],
-            "readability": [x[0] for x in review.CUE_QUESTIONS.get("readability", [])],
-            "layout_mobile": [x[0] for x in review.CUE_QUESTIONS.get("layout_mobile", [])],
+        questions = {
+            group: [{"id": cue_id, "question": question} for cue_id, question in entries]
+            for group, entries in review.CUE_QUESTIONS.items()
         }
-        answers = {}
-        for factor in review.VISUAL_FACTORS:
-            ids = factor_cues.get(factor, [])
-            unseen = [cid for cid in ids if cue_answers.get(cid) == "not_visible"]
-            positives = [cid for cid in ids if cue_answers.get(cid) == "yes"]
-            choice = factors.get(factor, "none")
-            if ids and all(cue_answers.get(cid) == "not_visible" for cid in ids):
-                choice = "uncertain"
-            # A factor is not clean merely because its other, easier cues were
-            # answered NO. Keep semantic photo relevance and image quality
-            # uncertain whenever their decisive visual cue is not observable.
-            critical_unknowns = {
-                # Stock-photo provenance is not observable from OCR/DOM or
-                # fallible captions alone; it is not a required unknown for an
-                # otherwise fully evidenced hero-presence/relevance assessment.
-                "image_quality": {"blurry_images", "inconsistent_imagery"},
-            }
-            if not positives and any(cue_answers.get(cid) == "not_visible"
-                                     for cid in critical_unknowns.get(factor, set())):
-                choice = "uncertain"
-            # Fully unobservable factors remain uncertain; the production scorer
-            # must not turn missing text-only evidence into a clean zero-point result.
-            evidence = "; ".join(str(cue_evidence.get(cid) or "") for cid in ids
-                                 if cue_answers.get(cid) == "yes" and cue_evidence.get(cid))
-            if ids and unseen and len(unseen) == len(ids) and not positives:
-                evidence = (f"Evidence limitation: all {factor} cues were not_visible or had "
-                            "unverifiable view citations. This factor is unverified and must not be treated as a clean zero-point assessment.")
-            if not evidence:
-                evidence = "Evidence packet contained no positive cue; see per-cue visibility and structured evidence."
-            answers[factor] = {"choice": choice, "confidence": None, "probabilities": {}, "evidence": evidence[:1800]}
-        interaction_raw = parsed.get("interaction_behavior_assessment") or {}
-        interaction_choice = str(interaction_raw.get("choice") or "").casefold().strip()
-        interaction_evidence = str(interaction_raw.get("evidence") or "").strip()
-        if interaction_choice not in {"none", "minor", "moderate", "severe", "uncertain", "not_applicable"} or not interaction_evidence:
-            interaction_choice = "uncertain"
-            interaction_evidence = "Unverified: NIM omitted a valid interaction behavior assessment or its evidence note; actual test outcomes remain available in factor_evidence_bridge.interactions."
-        answers["interactions"] = {
-            "choice": interaction_choice, "confidence": None, "probabilities": {},
-            "evidence": interaction_evidence[:1800],
-            "functional_outcome_assessment": interaction_raw,
-        }
-        design_ids = [cue_id for group_name in ("design_freshness_desktop", "design_freshness_mobile")
-                      for cue_id, _ in review.CUE_QUESTIONS.get(group_name, [])]
-        justification = str(parsed.get("design_freshness_justification") or "")
-        design_reconciliation = reconcile_design_freshness_consistency(
-            cue_answers, justification, parsed.get("design_freshness_reconciliation"), design_ids)
-        conflict = design_reconciliation["narrative_conflict_detected"]
-        if conflict:
-            print(json.dumps({"event": "design_freshness_structured_narrative_conflict",
-                              "dated_positive_cues": dated_positive[:20],
-                              "narrative_says_no_dated_design": dated_negative_narrative,
-                              "narrative_says_dated_design": dated_positive_narrative}), flush=True)
+        request_audit = []
+        usages = []
+        models = []
+        max_prompt_tokens = 180_000
+        reserved_prompt_tokens = 30_000
 
-        calibration = {}
-        recovered_calibration = []
-        for key in ("project_timing", "mobile_overflow", "image_text_obstruction", "large_blank_section_gap"):
-            item = parsed.get(key) or {}
-            if not isinstance(item, dict):
-                item = {}
-            if key == "project_timing":
-                if not str(item.get("evidence") or "").strip() or not item:
-                    recovered_calibration.append(key)
-                item = norm_project_timing(item)
-            else:
-                if not str(item.get("evidence") or "").strip() or not item:
-                    recovered_calibration.append(key)
-                item["choice"] = norm_bool(item.get("choice"))
-                item["evidence"] = str(item.get("evidence") or "").strip() or "Unverified: NIM omitted this supplemental evidence. The screenshots and structured evidence do not establish a yes or no finding."
-            calibration[key] = item
-        if recovered_calibration:
-            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "primary_supplemental",
-                              "fields": recovered_calibration}), flush=True)
-        return {
-            "model": payload.get("model") or TEXT_MODEL, "usage": payload.get("usage") or {},
-            "cue_answers": cue_answers, "cue_evidence": cue_evidence, "answers": answers,
-            "focused_recheck": {"status": "not_needed_text_packet"},
-            "focused_recheck_usage": {}, "design_freshness_justification": parsed.get("design_freshness_justification", ""),
-            "design_freshness_reconciliation": design_reconciliation,
-            "factor_severities": {**factors, "interactions": interaction_choice}, "desktop_freshness": desktop, "mobile_freshness": mobile,
-            "interaction_behavior_assessment": answers["interactions"],
-            "calibration_cues": calibration,
-        }
+        def record_usage(payload, request_kind, batch_index=None):
+            usage = payload.get("usage") or {}
+            usages.append(usage)
+            models.append(str(payload.get("model") or TEXT_MODEL))
+            request_audit.append({
+                "request_kind": request_kind,
+                "batch_index": batch_index,
+                "model": payload.get("model") or TEXT_MODEL,
+                "usage": usage,
+                "image_payloads_sent": False,
+            })
 
+        def analyze_batch(batch):
+            batch_json = json.dumps(batch, ensure_ascii=False, separators=(",", ":"))
+            prompt = (
+                "You are analyzing one bounded evidence partition from a single website-assessment replicate. "
+                "This is an evidence-extraction call, not a score or final cue decision. "
+                "Use only the supplied atoms. Each atom has an exact source path. Some values are represented "
+                "by canonical evidence references; resolve them only through the canonical object record included "
+                "in this same batch. String fragments with the same path are consecutive pieces and must be read "
+                "in fragment_index order. Do not infer from absent evidence and do not claim to see screenshots. "
+                "Return concise, concrete observations relevant to the production cue inventory. Every observation "
+                "must include cue_id, exact source_path, and a factual observation. Do not create observations "
+                "for cues with no relevant evidence in this batch. Do not return yes/no cue decisions, severities, "
+                "factor scores, an overall score, or a verdict. Return JSON only as "
+                "{\"observations\":[{\"cue_id\":\"production cue id\","
+                "\"source_path\":[\"top-level field\",\"nested field or view\"],"
+                "\"observation\":\"measured or directly observed fact\"}]}. "
+                "The production cue inventory and questions are:\n"
+                + json.dumps(questions, ensure_ascii=False, separators=(",", ":"))
+                + "\nBounded evidence batch (all source values assigned to this batch):\n"
+                + batch_json
+            )
+            estimated = estimate_tokens(prompt) + 2048
+            if estimated > max_prompt_tokens:
+                raise ValueError(
+                    f"Evidence batch {batch['batch_index']} prompt preflight exceeded "
+                    f"the {max_prompt_tokens}-token safety budget ({estimated})."
+                )
+            payload, response_text = _post_text(
+                api_key, prompt, 2048, request_kind="evidence_batch_analysis"
+            )
+            parsed_batch = _parse_json(
+                response_text, lambda obj: isinstance(obj.get("observations"), list)
+            )
+            observations = []
+            for item in parsed_batch.get("observations") or []:
+                if not isinstance(item, dict):
+                    continue
+                cue_id = str(item.get("cue_id") or "")
+                observation = str(item.get("observation") or "").strip()
+                source_path = item.get("source_path")
+                if cue_id not in all_ids or not observation or not isinstance(source_path, list):
+                    continue
+                observations.append({
+                    "cue_id": cue_id,
+                    "source_path": source_path,
+                    "observation": observation[:1200],
+                })
+            record_usage(payload, "evidence_batch_analysis", batch["batch_index"])
+            print(json.dumps({
+                "event": "nim_evidence_batch_completed",
+                "batch_index": batch["batch_index"],
+                "batch_count": batch["batch_count"],
+                "estimated_prompt_tokens": estimated,
+                "observation_count": len(observations),
+                "model": payload.get("model") or TEXT_MODEL,
+                "usage": payload.get("usage") or {},
+                "image_payloads_sent": False,
+            }), flush=True)
+            return {"observations": observations}
+
+        def synthesize(synthesis_input):
+            synthesis_json = json.dumps(
+                synthesis_input, ensure_ascii=False, separators=(",", ":")
+            )
+            synthesis_prefix = (
+                "FINAL SYNTHESIS STAGE: combine the structured observations from every evidence batch "
+                "for this same single replicate. Do not treat a batch as a separate replicate. "
+                "Resolve cross-view findings using exact source paths and preserve uncertainty where "
+                "observations are incomplete or conflicting. Apply the existing production cue meanings "
+                "and guardrails exactly; do not change scoring factors, weights, severity thresholds, "
+                "eligibility requirements, or the pinned evaluator methodology. Do not calculate a score "
+                "or verdict. The following payload contains all batch observations and the source packet hash; "
+                "it does not contain raw evidence a second time.\n"
+            )
+            prompt = synthesis_prefix + _cue_prompt(evidence_text=synthesis_json)
+            estimated = estimate_tokens(prompt) + 8192
+            if estimated > max_prompt_tokens:
+                raise ValueError(
+                    f"Final synthesis prompt preflight exceeded the {max_prompt_tokens}-token "
+                    f"safety budget ({estimated}); no evidence will be truncated."
+                )
+            payload, response_text = _post_text(
+                api_key, prompt, 8192, request_kind="final_cue_synthesis"
+            )
+            parsed_final = _parse_json(
+                response_text,
+                lambda obj: isinstance(obj.get("cue_answers"), dict)
+                and isinstance(obj.get("cue_evidence"), dict),
+            )
+            record_usage(payload, "final_cue_synthesis")
+            return parsed_final
+
+        pipeline = run_multicall_pipeline(
+            CURRENT_PACKET, analyze_batch, synthesize, all_ids,
+            max_tokens=max_prompt_tokens,
+            reserved_tokens=reserved_prompt_tokens,
+        )
+        parsed = pipeline["synthesis"]
+        usage_totals = {}
+        for usage in usages:
+            for key, value in usage.items():
+                if isinstance(value, (int, float)):
+                    usage_totals[key] = usage_totals.get(key, 0) + value
+        payload = {
+            "model": models[-1] if models else TEXT_MODEL,
+            "usage": usage_totals,
+            "multicall_audit": {
+                "schema_version": "nim-multicall-evidence-v1",
+                "source_packet_sha256": pipeline["source_packet_sha256"],
+                "batch_count": pipeline["batch_count"],
+                "analysis_call_count": pipeline["batch_count"],
+                "synthesis_call_count": 1,
+                "request_count": len(request_audit),
+                "requests": request_audit,
+                "image_payloads_sent": False,
+                "reconstruction_verified_before_requests": True,
+                "scoring_method_changed": False,
+            },
+        }
+        print(json.dumps({
+            "event": "nim_multicall_pipeline_completed",
+            **payload["multicall_audit"],
+            "aggregate_usage": usage_totals,
+        }), flush=True)
     def post_text_only(prompt, max_tokens=8192, request_kind="focused_required_factor_evidence"):
         """Send a text-only follow-up with the exact credential captured by the primary NIM adapter."""
         return _post_text(api_key, prompt, max_tokens, request_kind=request_kind)
@@ -2298,285 +2332,3 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         cue_answers, cue_evidence, guarded_cues = _sanitize_cue_evidence(cue_answers, cue_evidence, review)
         factors, desktop, mobile = v9.cue_factor_severities(cue_answers)
         factor_cues = {
-            "hero_imagery": [x[0] for x in review.CUE_QUESTIONS.get("hero_imagery", [])],
-            "image_quality": [x[0] for x in review.CUE_QUESTIONS.get("image_quality", [])],
-            "broken_images": [x[0] for x in review.CUE_QUESTIONS.get("broken_images", [])],
-            "design_freshness": [x[0] for x in review.CUE_QUESTIONS.get("design_freshness_desktop", [])]
-                + [x[0] for x in review.CUE_QUESTIONS.get("design_freshness_mobile", [])],
-            "readability": [x[0] for x in review.CUE_QUESTIONS.get("readability", [])],
-            "layout_mobile": [x[0] for x in review.CUE_QUESTIONS.get("layout_mobile", [])],
-        }
-        answers = {}
-        for factor in review.VISUAL_FACTORS:
-            ids = factor_cues.get(factor, [])
-            unseen = [cid for cid in ids if cue_answers.get(cid) == "not_visible"]
-            positives = [cid for cid in ids if cue_answers.get(cid) == "yes"]
-            choice = factors.get(factor, "none")
-            if ids and all(cue_answers.get(cid) == "not_visible" for cid in ids):
-                choice = "uncertain"
-            # A factor is not clean merely because its other, easier cues were
-            # answered NO. Keep semantic photo relevance and image quality
-            # uncertain whenever their decisive visual cue is not observable.
-            critical_unknowns = {
-                # Stock-photo provenance is not observable from OCR/DOM or
-                # fallible captions alone; it is not a required unknown for an
-                # otherwise fully evidenced hero-presence/relevance assessment.
-                "image_quality": {"blurry_images", "inconsistent_imagery"},
-            }
-            if not positives and any(cue_answers.get(cid) == "not_visible"
-                                     for cid in critical_unknowns.get(factor, set())):
-                choice = "uncertain"
-            # Fully unobservable factors remain uncertain; the production scorer
-            # must not turn missing text-only evidence into a clean zero-point result.
-            evidence = "; ".join(str(cue_evidence.get(cid) or "") for cid in ids
-                                 if cue_answers.get(cid) == "yes" and cue_evidence.get(cid))
-            if ids and unseen and len(unseen) == len(ids) and not positives:
-                evidence = (f"Evidence limitation: all {factor} cues were not_visible or had "
-                            "unverifiable view citations. This factor is unverified and must not be treated as a clean zero-point assessment.")
-            if not evidence:
-                evidence = "Evidence packet contained no positive cue; see per-cue visibility and structured evidence."
-            answers[factor] = {"choice": choice, "confidence": None, "probabilities": {}, "evidence": evidence[:1800]}
-        interaction_raw = parsed.get("interaction_behavior_assessment") or {}
-        interaction_choice = str(interaction_raw.get("choice") or "").casefold().strip()
-        interaction_evidence = str(interaction_raw.get("evidence") or "").strip()
-        if interaction_choice not in {"none", "minor", "moderate", "severe", "uncertain", "not_applicable"} or not interaction_evidence:
-            interaction_choice = "uncertain"
-            interaction_evidence = "Unverified: NIM omitted a valid interaction behavior assessment or its evidence note; actual test outcomes remain available in factor_evidence_bridge.interactions."
-        answers["interactions"] = {
-            "choice": interaction_choice, "confidence": None, "probabilities": {},
-            "evidence": interaction_evidence[:1800],
-            "functional_outcome_assessment": interaction_raw,
-        }
-        design_ids = [cue_id for group_name in ("design_freshness_desktop", "design_freshness_mobile")
-                      for cue_id, _ in review.CUE_QUESTIONS.get(group_name, [])]
-        justification = str(parsed.get("design_freshness_justification") or "")
-        design_reconciliation = reconcile_design_freshness_consistency(
-            cue_answers, justification, parsed.get("design_freshness_reconciliation"), design_ids)
-        conflict = design_reconciliation["narrative_conflict_detected"]
-        if conflict:
-            print(json.dumps({"event": "design_freshness_structured_narrative_conflict",
-                              "dated_positive_cues": dated_positive[:20],
-                              "narrative_says_no_dated_design": dated_negative_narrative,
-                              "narrative_says_dated_design": dated_positive_narrative}), flush=True)
-
-        calibration = {}
-        recovered_calibration = []
-        for key in ("project_timing", "mobile_overflow", "image_text_obstruction", "large_blank_section_gap"):
-            item = parsed.get(key) or {}
-            if not isinstance(item, dict):
-                item = {}
-            if key == "project_timing":
-                if not str(item.get("evidence") or "").strip() or not item:
-                    recovered_calibration.append(key)
-                item = norm_project_timing(item)
-            else:
-                if not str(item.get("evidence") or "").strip() or not item:
-                    recovered_calibration.append(key)
-                item["choice"] = norm_bool(item.get("choice"))
-                item["evidence"] = str(item.get("evidence") or "").strip() or "Unverified: NIM omitted this supplemental evidence. The screenshots and structured evidence do not establish a yes or no finding."
-            calibration[key] = item
-        if recovered_calibration:
-            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "primary_supplemental",
-                              "fields": recovered_calibration}), flush=True)
-        return {
-            "model": payload.get("model") or TEXT_MODEL, "usage": payload.get("usage") or {},
-            "cue_answers": cue_answers, "cue_evidence": cue_evidence, "answers": answers,
-            "focused_recheck": {"status": "not_needed_text_packet"},
-            "focused_recheck_usage": {}, "design_freshness_justification": parsed.get("design_freshness_justification", ""),
-            "design_freshness_reconciliation": design_reconciliation,
-            "factor_severities": {**factors, "interactions": interaction_choice}, "desktop_freshness": desktop, "mobile_freshness": mobile,
-            "interaction_behavior_assessment": answers["interactions"],
-            "calibration_cues": calibration,
-        }
-
-    def post_text_only(prompt, max_tokens=8192, request_kind="focused_required_factor_evidence"):
-        """Send a text-only follow-up with the exact credential captured by the primary NIM adapter."""
-        return _post_text(api_key, prompt, max_tokens, request_kind=request_kind)
-
-    # Focused follow-ups must share the same captured credential and transport as
-    # request_nim; do not reload or independently pass an environment variable.
-    review.post_text_only = post_text_only
-
-    def request_focused_recheck(_api_key, state, assets):
-        ids = ("fixed_width_desktop", "constrained_column_desktop", "small_body_text",
-               "dense_paragraphs", "mobile_horizontal_clipping", "horizontal_scroll_needed",
-               "mobile_navigation_clipped")
-        prompt = ("Independently reassess these production cues from the same seven screenshot images and supporting OCR/DOM/CV evidence. Cite only desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, desktop_scroll or DOM snapshots desktop/mobile. "
-                  "Return JSON cue_answers and cue_evidence for each ID; yes/no/not_visible only. "
-                  "Do not infer unsupported image details.\nIDs: " + json.dumps(ids) +
-                  "\nEvidence:\n" + _evidence_text())
-        payload, txt = _post_text(api_key, prompt, 1600, state, assets)
-        parsed = _parse_json(txt, lambda obj: isinstance(obj.get("cue_answers"), dict))
-        answers, evidence = parsed["cue_answers"], parsed.get("cue_evidence") or {}
-        recovered = []
-        for cid in ids:
-            choice = str(answers.get(cid) or "").casefold().strip()
-            if choice not in {"yes", "no", "not_visible"} or not str(evidence.get(cid) or "").strip():
-                choice = "not_visible"
-                evidence[cid] = "Unverified: focused recheck omitted a valid choice or supporting evidence; no positive or negative finding is asserted."
-                recovered.append(cid)
-            answers[cid] = choice
-        if recovered:
-            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "focused_recheck",
-                              "count": len(recovered), "cue_ids": recovered}), flush=True)
-        return {"model": payload.get("model") or TEXT_MODEL, "cue_answers": answers,
-                "cue_evidence": evidence, "merged_positive_cues": []}, payload.get("usage") or {}
-
-    def norm_bool(value):
-        choice = str(value or "").casefold().strip().replace("-", "_").replace(" ", "_")
-        if choice in {"yes", "y", "true", "confirmed"}:
-            return "yes"
-        if choice in {"no", "n", "false", "not_present", "absent"}:
-            return "no"
-        return "unclear"
-
-    def norm_severity(value):
-        choice = str(value or "").casefold().strip().replace("-", "_").replace(" ", "_")
-        aliases = {"none": "none", "no_issue": "none", "no_problem": "none",
-                   "low": "minor", "minor": "minor",
-                   "medium": "moderate", "moderate": "moderate",
-                   "high": "severe", "severe": "severe",
-                   "unclear": "none", "not_visible": "none", "not_assessed": "none",
-                   "not_applicable": "none", "unknown": "none"}
-        return aliases.get(choice, "none")
-
-    def cue_object(value):
-        if isinstance(value, dict):
-            return dict(value)
-        if value is None:
-            return {}
-        return {"choice": value}
-
-    def norm_project_timing(item):
-        if not isinstance(item, dict):
-            item = {"top_examples": item} if item is not None else {}
-        else:
-            item = dict(item)
-        raw = str(item.get("top_examples") or "").casefold().strip().replace("-", "_").replace(" ", "_")
-        aliases = {"none": "none", "zero": "none", "0": "none", "no": "none", "one": "one",
-                   "single": "one", "1": "one", "one_example": "one", "multiple": "multiple",
-                   "many": "multiple", "several": "multiple", "2+": "multiple", "unclear": "unclear",
-                   "unknown": "unclear", "not_visible": "unclear"}
-        item["top_examples"] = aliases.get(raw, "unclear")
-        item["mid_new_gallery"] = norm_bool(item.get("mid_new_gallery"))
-        item["substantial_content_precedes"] = norm_bool(item.get("substantial_content_precedes"))
-        item["evidence"] = str(item.get("evidence") or "").strip() or "The available OCR/DOM evidence does not establish project timing."
-        return item
-
-    def normalize_supplemental(parsed):
-        parsed = dict(parsed or {})
-        required_fields = ("project_timing", "mobile_overflow", "image_text_obstruction",
-                           "large_blank_section_gap", "visual_palette_overload", "sticky_navigation_overlap",
-                           "service_card_density", "dated_service_icon_grid", "visual_gap_severity",
-                           "text_legibility_severity", "mobile_compression_severity", "placeholder_severity")
-        missing_fields = [key for key in required_fields if key not in parsed]
-        parsed["project_timing"] = norm_project_timing(parsed.get("project_timing"))
-        for key in ("mobile_overflow", "image_text_obstruction", "large_blank_section_gap",
-                    "visual_palette_overload", "sticky_navigation_overlap",
-                    "service_card_density", "dated_service_icon_grid"):
-            item = cue_object(parsed.get(key))
-            item["choice"] = norm_bool(item.get("choice"))
-            item["evidence"] = str(item.get("evidence") or "").strip()
-            if not item["evidence"]:
-                item["evidence"] = "The text-only evidence packet does not establish this cue."
-            parsed[key] = item
-        for key in ("visual_gap_severity", "text_legibility_severity",
-                    "mobile_compression_severity", "placeholder_severity"):
-            item = cue_object(parsed.get(key))
-            raw_choice = str(item.get("choice") or "").casefold().strip()
-            item["assessment_state"] = "uncertain" if raw_choice in {"", "unclear", "unknown", "not_visible", "not_assessed"} else "assessed"
-            item["choice"] = norm_severity(raw_choice)
-            item["evidence"] = str(item.get("evidence") or "").strip()
-            if item["assessment_state"] == "uncertain":
-                item["evidence"] = (item["evidence"] + " Unverified: severity was not established; normalized none is a schema-compatible placeholder, not a clean finding.").strip()
-            if not item["evidence"]:
-                item["evidence"] = "Unverified: NIM omitted severity evidence; no severity finding is asserted."
-            parsed[key] = item
-        if missing_fields:
-            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "supplemental_calibration",
-                              "fields": missing_fields}), flush=True)
-        return parsed
-
-    def request_calibration(_api_key, state, assets):
-        prompt = (
-            "Apply the exact production v9.25 supplemental calibration questions to the attached website screenshots and supporting OCR/DOM/CV evidence. "
-            "Return JSON only. Evidence can refer only to the exact capture views desktop_top, desktop_mid, desktop_lower, mobile_top, mobile_mid, mobile_lower, desktop_scroll and DOM snapshots desktop/mobile; do not cite unavailable bottom-detail views. Allowed values are strict enums: project_timing.top_examples=none|one|multiple|unclear; "
-            "project_timing.mid_new_gallery=yes|no|unclear; project_timing.substantial_content_precedes=yes|no|unclear; "
-            "all boolean cue choices=yes|no|unclear; severity cue choices=none|minor|moderate|severe. "
-            "project_timing counts distinct supporting project photos in top views, not a hero or before/after slider; "
-            "mid_new_gallery asks whether mid views show new project photos; substantial_content_precedes asks whether "
-            "meaningful text/location/form comes before those photos. mobile_overflow is yes only for key content clipped "
-            "at a mobile left/right edge, never ordinary vertical continuation. image_text_obstruction is yes only when "
-            "the same photographic hero carries a headline plus at least three separate claim/benefit lines AND a separate "
-            "inquiry form with visible text-entry fields; ordinary CTAs do not count. large_blank_section_gap is yes only "
-            "when a project/gallery heading is followed by no project photo and a mostly empty region over half the remaining "
-            "mid view. visual_gap_severity measures repeated unusually large empty intervals; severe means multiple gaps "
-            "disrupt page flow. text_legibility_severity covers actual small, low-contrast or dense text; severe means not "
-            "practically readable. mobile_compression_severity covers mobile content squeezed into a narrow strip or "
-            "clipped/crowded so use is materially impaired. placeholder_severity covers blank logos, image placeholders, "
-            "or empty service cards that interrupt composition, not ordinary whitespace. visual_palette_overload is yes "
-            "only when near-black is the dominant page background and fluorescent/neon lime repeats in large bands, cards, "
-            "outlines and major buttons, not one small accent. sticky_navigation_overlap is yes only when staged scroll "
-            "evidence shows navigation jumping, duplicating, disappearing, clipping links or blocking content; a stable "
-            "sticky header is no. service_card_density is yes only with at least three adjacent cards each using decorative "
-            "illustration about half the card width and one-quarter its height above centered text/buttons, with bulky repeated "
-            "spacing. dated_service_icon_grid is yes only with three or more cards dominated by large generic 3D/emoji-like "
-            "illustrations, not compact flat icons or photography. Inspect the attached screenshots directly and use OCR/DOM/CV measurements as corroborating evidence; do not invent image semantics. "
-            "If evidence is insufficient use unclear for boolean cues and none for severity cues, explaining the limit. "
-            "Every object must include evidence. Exact JSON keys: project_timing, mobile_overflow, image_text_obstruction, "
-            "large_blank_section_gap, visual_gap_severity, text_legibility_severity, mobile_compression_severity, "
-            "placeholder_severity, visual_palette_overload, sticky_navigation_overlap, service_card_density, "
-            "dated_service_icon_grid. Evidence packet:\n" + _evidence_text()
-        )
-        payload, txt = _post_text(api_key, prompt, 2400, state, assets)
-        parsed = _parse_json(txt, lambda obj: isinstance(obj, dict))
-        cues = review.validate_calibration_cues(normalize_supplemental(parsed))
-        return cues, payload.get("usage") or {}
-
-    def request_card_density(_api_key, state, assets):
-        prompt = ("Apply the production focused service-card-density question using the attached screenshots and supporting OCR/DOM/CV evidence. "
-                  "Return JSON {choice:yes|no|unclear,evidence:string}. Require at least three adjacent cards, "
-                  "measured illustration/image area, repeated card geometry, and text/button arrangement. "
-                  "Do not infer decorative art from OCR alone. Evidence:\n" + compact_card_evidence_text())
-        payload, txt = _post_text(api_key, prompt, 500, state, assets)
-        parsed = _parse_json(txt, lambda obj: isinstance(obj, dict))
-        choice = norm_bool(parsed.get("choice"))
-        evidence = str(parsed.get("evidence") or "").strip()
-        if not evidence or (choice in {"yes", "no"} and not parsed.get("evidence")):
-            choice = "unclear"
-            evidence = "Unverified: NIM omitted service-card-density evidence; no positive or negative finding is asserted."
-            print(json.dumps({"event": "nim_response_omissions_recovered", "request_type": "service_card_density",
-                              "fields": ["choice_or_evidence"]}), flush=True)
-        return {"choice": choice, "evidence": evidence}, payload.get("usage") or {}
-
-    if ORIGINAL_EVALUATE is None:
-        ORIGINAL_EVALUATE = review.evaluate
-
-    def evaluate_with_text_audit(record, screenshot_dir, request_key, replicate_count=3,
-                                 audit_factor_assessments=None, page_flow_context="not available",
-                                 diagnostics_dir=None):
-        record["visual_page_flow"] = CURRENT_AUDIT.get("visual_page_flow") or {}
-        record["hero_media"] = CURRENT_AUDIT.get("hero_media") or {}
-        record["signals"] = CURRENT_AUDIT.get("signals") or {}
-        record["site_checks"] = dict(record.get("site_checks") or {})
-        record["site_checks"]["copyright_footer_signal"] = CURRENT_AUDIT.get("copyright_footer_signal") or {}
-        record["copyright_footer_signal"] = CURRENT_AUDIT.get("copyright_footer_signal") or {}
-        result = ORIGINAL_EVALUATE(
-            record, screenshot_dir, request_key, replicate_count=replicate_count,
-            audit_factor_assessments=CURRENT_AUDIT, page_flow_context=page_flow_context,
-            diagnostics_dir=diagnostics_dir or (screenshot_dir / "text-only-diagnostics"),
-        )
-        result["evidence_mode"] = "multimodal_screenshots_plus_ocr_cv_dom"
-        result["image_payloads_sent_to_nim"] = True
-        for replicate in result.get("replicates", []):
-            for factor in (replicate.get("factors") or {}).values():
-                factor["evidence_mode"] = "multimodal_screenshots_plus_ocr_cv_dom"
-            for factor in ((replicate.get("scoring") or {}).get("factors") or {}).values():
-                factor["evidence_mode"] = "multimodal_screenshots_plus_ocr_cv_dom"
-        return result
-
-    review.evaluate = evaluate_with_text_audit
-    review.request_nim = request_nim
-    review.request_nim_focused_recheck = request_focused_recheck
-    review.request_nim_calibration_cues = request_calibration
-    review.request_nim_service_card_density = request_card_density
