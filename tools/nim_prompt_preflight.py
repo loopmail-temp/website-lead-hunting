@@ -52,10 +52,17 @@ def count_chat_template_tokens(tokenizer: Any, messages: list[dict]) -> int:
         enable_thinking=False,
     )
     if not isinstance(token_ids, (list, tuple)):
-        try:
-            token_ids = token_ids.tolist()
-        except AttributeError as exc:
-            raise TypeError("Tokenizer chat template did not return token IDs.") from exc
+        # Transformers TokenizersBackend returns BatchEncoding; count input_ids,
+        # not the number of fields in the wrapper.
+        if hasattr(token_ids, "get"):
+            token_ids = token_ids.get("input_ids")
+        if token_ids is None:
+            raise TypeError("Tokenizer chat template result has no input_ids.")
+        if not isinstance(token_ids, (list, tuple)):
+            try:
+                token_ids = token_ids.tolist()
+            except AttributeError as exc:
+                raise TypeError("Tokenizer chat template did not return token IDs.") from exc
     if token_ids and isinstance(token_ids[0], list):
         if len(token_ids) != 1:
             raise ValueError("Tokenizer returned an unexpected multi-row token batch.")
