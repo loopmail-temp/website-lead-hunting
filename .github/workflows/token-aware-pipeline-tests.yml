@@ -31,24 +31,21 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check transformers==5.4.0 jinja2
           python - <<'PY'
-          from transformers import AutoTokenizer
+          from nim_prompt_preflight import load_nemotron_tokenizer, count_chat_template_tokens
 
-          model = "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16"
-          tokenizer = AutoTokenizer.from_pretrained(model, trust_remote_code=True)
+          tokenizer = load_nemotron_tokenizer()
           messages = [
               {"role": "system", "content": "System tokenizer validation."},
               {"role": "user", "content": "User tokenizer validation."},
           ]
-          token_ids = tokenizer.apply_chat_template(
-              messages, tokenize=True, add_generation_prompt=True, enable_thinking=False
-          )
-          if not token_ids:
-              raise SystemExit("Nemotron chat template returned no token IDs.")
+          token_count = count_chat_template_tokens(tokenizer, messages)
+          if token_count <= 2:
+              raise SystemExit("Nemotron chat template did not tokenize the full system/user prompt.")
           print({
-              "tokenizer": model,
+              "tokenizer": getattr(tokenizer, "_nim_preflight_metadata", {}),
               "tokenizer_class": type(tokenizer).__name__,
               "vocab_size": tokenizer.vocab_size,
-              "chat_template_tokens": len(token_ids),
+              "chat_template_tokens": token_count,
               "enable_thinking": False,
           })
           PY
