@@ -69,8 +69,8 @@ The script is offline and score-neutral. Its output is experimental and must not
 
 The first 760,835-byte projection was not accepted as the reduced candidate. The cue-by-cue audit identified missing production evidence for design freshness, mobile target geometry, mobile layout geometry, accessibility overlaps, and Bootstrap dependency checks. The packet projection was revised to retain these in compact form while dropping duplicate DOM inventories and the duplicate image-region metric inventory.
 
-- Revised factor-oriented packet: **841,700 bytes**
-- Reduction vs losslessly deduplicated packet: **79.83%**
+- Revised factor-oriented packet: **842,429 bytes**
+- Reduction vs losslessly deduplicated packet: **79.81%**
 - Reduction vs full artifact JSON: **92.85%**
 - Production cues mapped: **58**
 - Cues with cue-specific source paths retained: **53**
@@ -78,3 +78,10 @@ The first 760,835-byte projection was not accepted as the reduced candidate. The
 - Offline CI run #44: successful.
 
 See [creative-stone-run134-cue-sufficiency.md](creative-stone-run134-cue-sufficiency.md) for the cue-by-cue map and limitations. The audit is structural and does not run the evaluator or score any cue.
+
+
+## Value-level sufficiency review (December 28, 2026)
+
+A value-level review of all 58 production cues supersedes the earlier structural-path-only sufficiency claim. Final dispositions: 14 supported within narrow capture scope, 25 partial, 18 explicitly unassessable, and one not applicable. The revised rebuilt packet is 842,429 bytes (79.81% smaller than the losslessly deduplicated packet).
+
+See [creative-stone-run134-value-review.md](creative-stone-run134-value-review.md) for the complete cue-by-cue values, viewport provenance, limitations, and required refinements. The result does not establish equivalence for all cues; no NIM call, scoring, paired assessment, or new replicate was performed.
