@@ -56,6 +56,7 @@ class EvidenceReductionTests(unittest.TestCase):
         by_id={row["cue_id"]:row for row in result["cue_rows"]}
         self.assertEqual(by_id["generic_stock_photo"]["status"],"unassessable_in_both")
         self.assertEqual(by_id["mobile_menu_layout_failure"]["status"],"unassessable_in_both")
+        self.assertEqual(by_id["mobile_navigation_clipped"]["status"],"unassessable_in_both")
         self.assertEqual(by_id["small_tap_targets"]["status"],"source_packet_insufficient")
         self.assertIn("interactions",result["factor_level_evidence"])
 
