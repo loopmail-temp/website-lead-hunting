@@ -53,8 +53,18 @@ class EvidenceReductionTests(unittest.TestCase):
         from evidence_cue_sufficiency_audit import audit
         result = audit({}, {})
         self.assertEqual(result["cue_count"], 58)
-        self.assertIn("structural_paths_present_only", {row["status"] for row in result["cue_rows"]})
-        self.assertIn("not semantic proof", result["method_limit"])
+        self.assertIn("not decision readiness", result["method_limit"])
+        full = {"design_freshness_evidence":{"dimensions":{}},
+                "derived_visual_signals":{"measured_design_style":{}},
+                "browser_dom_ground_truth":{"desktop":{"text_blocks":[]}},
+                "navigation_quality_evidence":{"by_viewport":{"desktop":{}}}}
+        reduced = {"design_freshness_evidence":{"dimensions":{}},
+                   "factor_evidence":{"derived_visual_signals":{"measured_design_style":{}}},
+                   "browser_dom_ground_truth":{"desktop":{"text_blocks":[]}},
+                   "navigation_quality_evidence":{"by_viewport":{"desktop":{}}}}
+        result = audit(full, reduced)
+        row = next(row for row in result["cue_rows"] if row["cue_id"] == "overall_visual_age_desktop")
+        self.assertEqual(row["status"], "structural_paths_present_only")
         result=audit({}, {})
         self.assertEqual(result["cue_count"],58)
         self.assertTrue(result["all_cues_mapped"])
