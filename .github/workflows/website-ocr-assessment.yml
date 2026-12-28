@@ -106,10 +106,13 @@ jobs:
           directives = {}
           for raw_line in Path(".github/website-ocr-pilot-trigger").read_text(encoding="utf-8").splitlines():
               key, separator, value = raw_line.strip().partition(":")
-              if separator and key.strip().lower() in ("target business", "target url", "navigation review", "replicates"):
+              if separator and key.strip().lower() in ("target business", "target url", "navigation review", "replicates", "capture audit only"):
                   directives[key.strip().lower()] = value.strip()
           review_path = directives.get("navigation review", "")
           replicates = directives.get("replicates", "3")
+          capture_audit_only = directives.get("capture audit only", "false").strip().lower()
+          if capture_audit_only not in ("true", "false"):
+              raise SystemExit("Capture audit only must be true or false.")
           if replicates not in ("1", "2", "3"):
               raise SystemExit("Replicates must be 1, 2, or 3.")
           if review_path and (Path(review_path).is_absolute() or ".." in Path(review_path).parts):
@@ -132,6 +135,7 @@ jobs:
               output.write("business=" + name + chr(10))
               output.write("navigation_review_path=" + review_path + chr(10))
               output.write("replicates=" + replicates + chr(10))
+              output.write("capture_audit_only=" + capture_audit_only + chr(10))
           print(f"Resolved target business: {name}")
           print(f"Resolved target URL: {url}")
           PY
@@ -143,7 +147,7 @@ jobs:
           SITE_LOCATION: ${{ inputs.location || '' }}
           REPLICATE_COUNT: ${{ steps.target.outputs.replicates || inputs.replicates || '3' }}
           NAVIGATION_REVIEW_PATH: ${{ steps.target.outputs.navigation_review_path || inputs.navigation_review_path || '' }}
-          CAPTURE_AUDIT_ONLY: ${{ inputs.capture_audit_only || 'false' }}
+          CAPTURE_AUDIT_ONLY: ${{ steps.target.outputs.capture_audit_only || inputs.capture_audit_only || 'false' }}
         shell: bash
         run: |
           ARGS=(
