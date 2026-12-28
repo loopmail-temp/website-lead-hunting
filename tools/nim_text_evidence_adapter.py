@@ -996,7 +996,7 @@ def _deduplicate_prompt_evidence(value, path="$", seen=None):
         seen = {}
     if isinstance(value, (dict, list)):
         serialized = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if len(serialized) >= 256:
+        if len(serialized) >= 128:
             digest = __import__("hashlib").sha256(serialized.encode("utf-8")).hexdigest()
             canonical_path = seen.get(digest)
             if canonical_path is not None:
@@ -1134,15 +1134,17 @@ def compact_evidence_packet(packet: dict) -> dict:
         "image_payloads_sent_to_nim": False,
         "candidate_id": packet.get("candidate_id"),
         "business_name": packet.get("business_name"),
+        # Keep canonical factor/navigation/interaction records before metadata
+        # and derived summaries that may contain exact copies of those records.
+        "factor_evidence_bridge": _bounded_prompt_value(packet.get("factor_evidence_bridge") or {}),
+        "navigation_quality_evidence": _bounded_prompt_value(packet.get("navigation_quality_evidence") or {}),
+        "mobile_navigation_interaction": _bounded_prompt_value(packet.get("mobile_navigation_interaction") or {}),
+        "interaction_functional_audit": _bounded_prompt_value(packet.get("interaction_functional_audit") or {}),
         "capture_metadata": _bounded_prompt_value(capture_metadata),
         "views": compact_views,
         "browser_dom_ground_truth": _bounded_prompt_value(compact_dom),
         "interpretation_rules": _bounded_prompt_value(packet.get("interpretation_rules") or []),
         "derived_visual_signals": _bounded_prompt_value(packet.get("derived_visual_signals") or {}),
-        "navigation_quality_evidence": _bounded_prompt_value(packet.get("navigation_quality_evidence") or {}),
-        "mobile_navigation_interaction": _bounded_prompt_value(packet.get("mobile_navigation_interaction") or {}),
-        "factor_evidence_bridge": _bounded_prompt_value(packet.get("factor_evidence_bridge") or {}),
-        "interaction_functional_audit": _bounded_prompt_value(packet.get("interaction_functional_audit") or {}),
         "ocr_structural_checks": _bounded_prompt_value(packet.get("ocr_structural_checks") or {}),
         "mobile_layout_geometry": _bounded_prompt_value(packet.get("mobile_layout_geometry") or {}),
         "capture_view_inventory": packet.get("capture_view_inventory") or list(compact_views),
