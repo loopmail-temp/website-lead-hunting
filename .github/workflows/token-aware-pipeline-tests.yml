@@ -27,6 +27,31 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest-socket
           python -m playwright install --with-deps chromium
+      - name: Verify official Nemotron tokenizer and chat template
+        run: |
+          python -m pip install --disable-pip-version-check transformers==5.3.0
+          python - <<'PY'
+          from transformers import AutoTokenizer
+
+          model = "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16"
+          tokenizer = AutoTokenizer.from_pretrained(model, trust_remote_code=True)
+          messages = [
+              {"role": "system", "content": "System tokenizer validation."},
+              {"role": "user", "content": "User tokenizer validation."},
+          ]
+          token_ids = tokenizer.apply_chat_template(
+              messages, tokenize=True, add_generation_prompt=True, enable_thinking=False
+          )
+          if not token_ids:
+              raise SystemExit("Nemotron chat template returned no token IDs.")
+          print({
+              "tokenizer": model,
+              "tokenizer_class": type(tokenizer).__name__,
+              "vocab_size": tokenizer.vocab_size,
+              "chat_template_tokens": len(token_ids),
+              "enable_thinking": False,
+          })
+          PY
       - name: Compile assessment runtime without network access
         run: python -m py_compile tools/nim_token_aware_pipeline.py tools/nim_text_evidence_adapter.py tools/nim_prompt_preflight.py tools/run_website_ocr_assessment.py tools/evidence_reduction_experiment.py tools/evidence_value_refinement.py tools/phase1_capture_diagnostics.py tools/evidence_cue_sufficiency_audit.py
       - name: Run complete offline Python test suite with outbound networking disabled
