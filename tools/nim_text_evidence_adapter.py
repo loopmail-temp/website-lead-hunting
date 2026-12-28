@@ -982,7 +982,10 @@ def _collect_evidence_candidates(value, path="$", counts=None, first_values=None
         occurrences = {}
     if isinstance(value, (dict, list)):
         encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if path != "$" and len(encoded) >= 256:
+        is_named_view_record = path.startswith("$.views.") and path.count(".") == 2
+        is_named_dom_record = path.startswith("$.browser_dom_ground_truth.") and path.count(".") == 2
+        is_named_device_record = path in {"$.capture_metadata.desktop", "$.capture_metadata.mobile"}
+        if path != "$" and not (is_named_view_record or is_named_dom_record or is_named_device_record) and len(encoded) >= 64:
             digest = __import__("hashlib").sha256(encoded.encode("utf-8")).hexdigest()
             counts[digest] = counts.get(digest, 0) + 1
             occurrences.setdefault(digest, []).append(path)
@@ -1005,7 +1008,10 @@ def _deduplicate_prompt_evidence(value, path="$", selected=None):
     selected = selected or {}
     if isinstance(value, (dict, list)):
         encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if path != "$" and len(encoded) >= 256:
+        is_named_view_record = path.startswith("$.views.") and path.count(".") == 2
+        is_named_dom_record = path.startswith("$.browser_dom_ground_truth.") and path.count(".") == 2
+        is_named_device_record = path in {"$.capture_metadata.desktop", "$.capture_metadata.mobile"}
+        if path != "$" and not (is_named_view_record or is_named_dom_record or is_named_device_record) and len(encoded) >= 64:
             digest = __import__("hashlib").sha256(encoded.encode("utf-8")).hexdigest()
             record = selected.get(digest)
             if record is not None:
@@ -1160,9 +1166,9 @@ def compact_evidence_packet(packet: dict) -> dict:
     prompt_packet["capture_view_inventory"] = (
         prompt_packet.get("capture_view_inventory") or list(views)
     )
-    canonical_objects = {}
-    compacted = _deduplicate_prompt_evidence(prompt_packet, canonical_objects=canonical_objects)
-    compacted["$evidence_reference_format"] = "canonical-evidence-v1"
+    selected, canonical_objects = _build_canonical_evidence_registry(prompt_packet)
+    compacted = _deduplicate_prompt_evidence(prompt_packet, selected=selected)
+    compacted["$evidence_reference_format"] = "canonical-evidence-v2"
     compacted["$canonical_evidence_objects"] = canonical_objects
     return compacted
 
@@ -1178,11 +1184,11 @@ def compact_card_evidence_text() -> str:
     }
     deduplicated = compact_evidence_packet(evidence)
     return (
-        "CANONICAL EVIDENCE FORMAT v1: A repeated structure is represented by "
+        "CANONICAL EVIDENCE FORMAT v2: A repeated structure is represented by "
         "{\"$evidence_ref\":\"ev_<sha256-prefix>\",\"$occurrence_path\":\"...\","
         "\"$canonical_path\":\"...\"}. Resolve IDs only through the "
         "$canonical_evidence_objects table. Each table record contains canonical_path, "
-        "sha256, and value_json (a JSON-encoded canonical value). Preserve occurrence_path as provenance.\n"
+        "sha256, and value (the canonical JSON structure). Preserve occurrence_path as provenance.\n"
         + json.dumps(deduplicated, ensure_ascii=False, separators=(",", ":"))
     )
 
@@ -1384,9 +1390,9 @@ def _parse_json(text: str, predicate) -> dict:
 def _evidence_text() -> str:
     packet_text = CURRENT_EVIDENCE_TEXT or json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
     return (
-        "CANONICAL EVIDENCE FORMAT v1: Repeated structures use stable IDs in $evidence_ref. "
+        "CANONICAL EVIDENCE FORMAT v2: Repeated structures use stable IDs in $evidence_ref. "
         "Resolve each ID only through the $canonical_evidence_objects table in this same packet. "
-        "Each record contains canonical_path, sha256, and value_json; $occurrence_path records the "
+        "Each record contains canonical_path, sha256, and value; $occurrence_path records the "
         "location of this occurrence. Treat the referenced value exactly as if inline and retain "
         "all repeated occurrences and source locations.\\n"
         + packet_text
@@ -1908,11 +1914,11 @@ def compact_card_evidence_text() -> str:
     }
     deduplicated = compact_evidence_packet(evidence)
     return (
-        "CANONICAL EVIDENCE FORMAT v1: A repeated structure is represented by "
+        "CANONICAL EVIDENCE FORMAT v2: A repeated structure is represented by "
         "{\"$evidence_ref\":\"ev_<sha256-prefix>\",\"$occurrence_path\":\"...\","
         "\"$canonical_path\":\"...\"}. Resolve IDs only through the "
         "$canonical_evidence_objects table. Each table record contains canonical_path, "
-        "sha256, and value_json (a JSON-encoded canonical value). Preserve occurrence_path as provenance.\n"
+        "sha256, and value (the canonical JSON structure). Preserve occurrence_path as provenance.\n"
         + json.dumps(deduplicated, ensure_ascii=False, separators=(",", ":"))
     )
 
@@ -2114,9 +2120,9 @@ def _parse_json(text: str, predicate) -> dict:
 def _evidence_text() -> str:
     packet_text = CURRENT_EVIDENCE_TEXT or json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
     return (
-        "CANONICAL EVIDENCE FORMAT v1: Repeated structures use stable IDs in $evidence_ref. "
+        "CANONICAL EVIDENCE FORMAT v2: Repeated structures use stable IDs in $evidence_ref. "
         "Resolve each ID only through the $canonical_evidence_objects table in this same packet. "
-        "Each record contains canonical_path, sha256, and value_json; $occurrence_path records the "
+        "Each record contains canonical_path, sha256, and value; $occurrence_path records the "
         "location of this occurrence. Treat the referenced value exactly as if inline and retain "
         "all repeated occurrences and source locations.\\n"
         + packet_text
