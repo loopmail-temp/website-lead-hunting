@@ -13,7 +13,7 @@ import nim_text_evidence_adapter as adapter
 class CanonicalEvidenceReferenceTests(unittest.TestCase):
     def make_packet(self):
         repeated = {
-            "ocr_text": "A complete repeated OCR passage with enough characters to qualify.",
+            "ocr_text": "A complete repeated OCR passage with enough characters to qualify. " * 80,
             "ocr_words": [{"text": "Contact", "box_px": [10, 20, 50, 12], "confidence": 98.0}],
             "source": {"view": "desktop_top", "region": "header", "coordinates": [10, 20, 60, 12]},
         }
