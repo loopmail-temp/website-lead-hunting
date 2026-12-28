@@ -205,20 +205,35 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),
         width:Math.round(r.width),height:Math.round(r.height) }; };
       const text = el => (el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,240);
-      const parseRgb = value => { const m=String(value||'').match(/[\d.]+/g); return m&&m.length>=3?m.slice(0,3).map(Number):null; };
+      const parseColor = value => { const m=String(value||'').match(/[\\d.]+/g);
+        if(!m||m.length<3)return null;return {rgb:m.slice(0,3).map(Number),alpha:m.length>3?Number(m[3]):1}; };
+      const parseRgb = value => { const c=parseColor(value);return c?c.rgb:null; };
       const luminance = value => { const rgb=parseRgb(value); if(!rgb)return null;
         const c=rgb.map(v=>{v/=255;return v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4)});
         return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2]; };
-      const effectiveBackground = el => { let node=el, found=null;
-        while(node&&node!==document.documentElement){const bg=getComputedStyle(node).backgroundColor;
-          if(bg&&!bg.includes('rgba(0, 0, 0, 0)')&&!bg.includes('transparent')){found=bg;break;} node=node.parentElement;}
-        return found||'rgb(255, 255, 255)'; };
+      const effectiveBackground = el => {
+        let node=el; const chain=[]; let composite=[255,255,255]; let imageBackground=false;
+        const ancestors=[];
+        while(node&&node!==document.documentElement){ancestors.push(node);node=node.parentElement;}
+        for(const current of ancestors.reverse()){
+          const st=getComputedStyle(current), color=parseColor(st.backgroundColor);
+          const hasImage=st.backgroundImage&&st.backgroundImage!=='none';
+          if(hasImage) imageBackground=true;
+          if(color&&color.alpha>0){
+            composite=composite.map((under,i)=>Math.round(color.rgb[i]*color.alpha+under*(1-color.alpha)));
+          }
+          chain.push({tag:current.tagName,id:current.id||null,class_name:String(current.className||'').slice(0,100),
+            background:st.backgroundColor,background_image:hasImage,opacity:st.opacity});
+        }
+        const rgb='rgb('+composite.join(', ')+')';
+        return {color:rgb,trace:chain.slice(-8),status:imageBackground?'image_background_unresolved':'solid_background_chain_composited'};
+      };
       const contrastRatio = (fg,bg) => {const a=luminance(fg),b=luminance(bg);if(a===null||b===null)return null;
         return Math.round(((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05))*100)/100; };
       const style = el => {const s=getComputedStyle(el);const bg=effectiveBackground(el);return {
         fontSize:s.fontSize,fontFamily:s.fontFamily,fontWeight:s.fontWeight,lineHeight:s.lineHeight,
         letterSpacing:s.letterSpacing,textTransform:s.textTransform,textDecoration:s.textDecorationLine,
-        color:s.color,background:s.backgroundColor,effectiveBackground:bg,contrastRatio:contrastRatio(s.color,bg),
+        color:s.color,background:s.backgroundColor,effectiveBackground:bg.color,effectiveBackgroundTrace:bg.trace,effectiveBackgroundStatus:bg.status,contrastRatio:contrastRatio(s.color,bg.color),
         border:s.border,borderRadius:s.borderRadius,boxShadow:s.boxShadow,padding:s.padding,margin:s.margin,
         cursor:s.cursor,display:s.display}; };
       // Keep failed and zero-intrinsic-size images in the inventory. Filtering by
@@ -324,9 +339,9 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         const item={tag:e.tagName,text:rawText,box:box(e),fontSize:s.fontSize,fontFamily:s.fontFamily,
           lineHeight:s.lineHeight,fontWeight:s.fontWeight,letterSpacing:s.letterSpacing,
           textTransform:s.textTransform,color:s.color,background:s.backgroundColor,
-          effectiveBackground:effectiveBackground(e),contrastRatio:contrastRatio(s.color,effectiveBackground(e)),
+          effectiveBackground:effectiveBackground(e).color,effectiveBackgroundTrace:effectiveBackground(e).trace,effectiveBackgroundStatus:effectiveBackground(e).status,contrastRatio:contrastRatio(s.color,effectiveBackground(e).color),
           border:s.border,borderRadius:s.borderRadius,boxShadow:s.boxShadow,padding:s.padding,margin:s.margin,
-          clientWidth:Math.round(r.width),text_visibility:visibility};
+          clientWidth:Math.round(r.width),textOpacity:s.opacity,text_visibility:visibility};
         if(visibility.eligible) textBlocks.push(item);
         else excludedTextBlocks.push(item);
       }
