@@ -70,9 +70,9 @@ def test_phase1_diagnostics_are_preserved_in_lossless_provider_packet():
     compact = compact_evidence_packet(packet)
     serialized = json.dumps(compact)
     assert marker in serialized
-    assert compact["capture_metadata"]["phase1_layout_diagnostics"] == diagnostic
     expected_canonical_path = "$.capture_metadata.phase1_layout_diagnostics"
     for reference, occurrence_path in (
+        (compact["capture_metadata"]["phase1_layout_diagnostics"], "$.capture_metadata.phase1_layout_diagnostics"),
         (compact["phase1_layout_diagnostics"], "$.phase1_layout_diagnostics"),
         (compact["capture_metadata"]["desktop"]["metrics"]["phase1_layout_diagnostics"],
          "$.capture_metadata.desktop.metrics.phase1_layout_diagnostics"),
@@ -82,8 +82,12 @@ def test_phase1_diagnostics_are_preserved_in_lossless_provider_packet():
         assert reference["$evidence_ref"].startswith("ev_")
         assert reference["$canonical_path"] == expected_canonical_path
         assert reference["$occurrence_path"] == occurrence_path
-    assert compact["capture_metadata"]["desktop"]["metrics"]["scrollHeight"] == 2200
-    assert compact["capture_metadata"]["mobile"]["metrics"]["scrollHeight"] == 1800
+    from nim_text_evidence_adapter import resolve_evidence_references
+    restored = resolve_evidence_references(compact)
+    assert restored["capture_metadata"]["phase1_layout_diagnostics"] == diagnostic
+    assert restored["phase1_layout_diagnostics"] == diagnostic
+    assert restored["capture_metadata"]["desktop"]["metrics"]["scrollHeight"] == 2200
+    assert restored["capture_metadata"]["mobile"]["metrics"]["scrollHeight"] == 1800
 
 
 def test_phase1_diagnostics_are_not_forwarded_by_factor_aggregation():
