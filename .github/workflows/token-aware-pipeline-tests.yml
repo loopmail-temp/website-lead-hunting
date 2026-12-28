@@ -28,7 +28,7 @@ jobs:
           python -m pip install -r requirements.txt pytest-socket
           python -m playwright install --with-deps chromium
       - name: Compile assessment runtime without network access
-        run: python -m py_compile tools/nim_token_aware_pipeline.py tools/nim_text_evidence_adapter.py tools/run_website_ocr_assessment.py tools/evidence_reduction_experiment.py tools/evidence_value_refinement.py tools/phase1_capture_diagnostics.py tools/evidence_cue_sufficiency_audit.py
+        run: python -m py_compile tools/nim_token_aware_pipeline.py tools/nim_text_evidence_adapter.py tools/nim_prompt_preflight.py tools/run_website_ocr_assessment.py tools/evidence_reduction_experiment.py tools/evidence_value_refinement.py tools/phase1_capture_diagnostics.py tools/evidence_cue_sufficiency_audit.py
       - name: Run complete offline Python test suite with outbound networking disabled
         run: |
           pytest -q tests/ --disable-socket --allow-hosts=localhost,127.0.0.1,::1
