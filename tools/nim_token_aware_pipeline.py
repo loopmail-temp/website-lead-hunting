@@ -84,6 +84,10 @@ def partition_evidence_packet(packet: dict, max_tokens: int = 160_000,
     """Partition every packet value exactly once under a conservative token budget."""
     if not isinstance(packet, dict):
         raise TypeError("Evidence packet must be a JSON object.")
+    # Match the JSON transport representation before deriving paths or hashes.
+    # Browser-derived histograms may use integer bucket keys in memory, but JSON
+    # object keys are strings; partitioning must not silently change key types.
+    packet = normalize_json_packet(packet)
     if max_tokens <= reserved_tokens + 128:
         raise ValueError("Token budget leaves insufficient room after reserved prompt tokens.")
     available = max_tokens - reserved_tokens
@@ -342,6 +346,7 @@ def run_multicall_pipeline(packet: dict, analyze_batch: Callable[[dict], dict],
                            synthesize: Callable[[dict], dict], expected_cue_ids: list[str],
                            max_tokens: int = 160_000, reserved_tokens: int = 24_000) -> dict:
     """Run bounded batch analyses followed by exactly one compact synthesis call."""
+    packet = normalize_json_packet(packet)
     batches = partition_evidence_packet(packet, max_tokens, reserved_tokens)
     restored = reconstruct_evidence_packet(batches, source_packet=packet)
     if restored != packet:
