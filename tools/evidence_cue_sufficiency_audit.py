@@ -11,13 +11,13 @@ GROUPS = {
   "overall_visual_age_desktop","legacy_typography_branding_desktop","legacy_navigation_controls_desktop",
   "legacy_section_presentation_desktop","legacy_color_surface_desktop","visual_inconsistency_desktop","multiple_areas_dated_desktop"],
   ["design_freshness_evidence.dimensions","derived_visual_signals.measured_design_style","browser_dom_ground_truth.desktop.text_blocks","navigation_quality_evidence.by_viewport.desktop"],
-  ["design_freshness_evidence.dimensions","derived_visual_signals.measured_design_style","browser_dom_ground_truth.desktop.text_blocks","navigation_quality_evidence.by_viewport.desktop"],
+  ["design_freshness_evidence.dimensions","factor_evidence.derived_visual_signals.measured_design_style","browser_dom_ground_truth.desktop.text_blocks","navigation_quality_evidence.by_viewport.desktop"],
   "Requires measured evidence across multiple named areas; a field inventory alone is not a dated-design verdict."),
  "design_freshness_mobile": ("design_freshness", [
   "overall_visual_age_mobile","legacy_typography_branding_mobile","legacy_navigation_controls_mobile",
   "legacy_section_presentation_mobile","legacy_color_surface_mobile","visual_inconsistency_mobile","multiple_areas_dated_mobile"],
   ["design_freshness_evidence.dimensions","derived_visual_signals.measured_design_style","browser_dom_ground_truth.mobile.text_blocks","navigation_quality_evidence.by_viewport.mobile"],
-  ["design_freshness_evidence.dimensions","derived_visual_signals.measured_design_style","browser_dom_ground_truth.mobile.text_blocks","navigation_quality_evidence.by_viewport.mobile"],
+  ["design_freshness_evidence.dimensions","factor_evidence.derived_visual_signals.measured_design_style","browser_dom_ground_truth.mobile.text_blocks","navigation_quality_evidence.by_viewport.mobile"],
   "Requires measured evidence across multiple named areas; a field inventory alone is not a dated-design verdict."),
  "readability": ("readability", [
   "small_body_text","low_contrast_text","dense_paragraphs","recurring_readability_problem","bottom_dark_text_legibility",
