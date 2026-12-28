@@ -57,3 +57,85 @@ def test_compaction_preserves_all_twelve_view_ids_with_bounded_ocr_payload():
     assert all(len(view["regional_crops"][0]["ocr_text"]) <= 300
                for view in packet["views"].values())
     assert packet["image_payloads_sent_to_nim"] is False
+
+
+
+def test_compaction_bounds_nested_derived_signals_and_bridge_after_final_assembly():
+    import json
+
+    views = {
+        f"view_{index}": {
+            "dimensions_px": [1440, 4000],
+            "ocr_text": "page evidence " * 1000,
+            "ocr_words": [
+                {"text": "evidence", "confidence": 90, "box_px": [i, i * 2, 40, 12]}
+                for i in range(160)
+            ],
+            "regional_crops": [
+                {"crop_id": f"crop-{j}", "ocr_text": "regional " * 500,
+                 "ocr_word_count": 500, "ocr_mean_confidence": 88,
+                 "bounds_px": [0, j * 100, 1440, 300]}
+                for j in range(4)
+            ],
+        } for index in range(12)
+    }
+    packet = compact_evidence_packet({
+        "views": views,
+        "browser_dom_ground_truth": {
+            viewport: {
+                "body_text": "body " * 2000,
+                "text_blocks": [{"text": "paragraph " * 100, "fontSize": "16px"} for _ in range(80)],
+                "headings": [{"text": "heading " * 100, "fontSize": "30px"} for _ in range(40)],
+            } for viewport in ("desktop", "mobile")
+        },
+        "derived_visual_signals": {
+            "image_region_metrics": {"regions": [
+                {"asset": str(i), "description": "measurement " * 100}
+                for i in range(100)
+            ]},
+            "hero_visual_evidence": {"captions": ["caption " * 100 for _ in range(100)]},
+        },
+        "factor_evidence_bridge": {
+            "schema_version": "factor-evidence-bridge-v1",
+            "image_quality": {"content_asset_evidence": [
+                {"asset_id": str(i), "caption": "asset " * 100}
+                for i in range(100)
+            ]},
+        },
+        "capture_view_inventory": list(views),
+    })
+
+    assert len(packet["views"]) == 12
+    assert packet["capture_view_inventory"] == list(views)
+    assert len(packet["derived_visual_signals"]["image_region_metrics"]["regions"]) <= 12
+    assert len(packet["factor_evidence_bridge"]["image_quality"]["content_asset_evidence"]) <= 12
+    assert len(json.dumps(packet, ensure_ascii=False, separators=(",", ":"))) < 90000
+
+
+def test_design_freshness_consistency_check_flags_structured_yes_vs_narrative_no():
+    from nim_text_evidence_adapter import reconcile_design_freshness_consistency
+
+    result = reconcile_design_freshness_consistency(
+        {"dated_nav_controls_desktop": "yes"},
+        "No dated design is established; the hierarchy is coherent.",
+        {},
+        ["dated_nav_controls_desktop"],
+    )
+
+    assert result["status"] == "structured_narrative_conflict"
+    assert result["narrative_conflict_detected"] is True
+    assert result["dated_positive_cues"] == ["dated_nav_controls_desktop"]
+
+
+def test_design_freshness_consistency_check_accepts_aligned_dated_judgment():
+    from nim_text_evidence_adapter import reconcile_design_freshness_consistency
+
+    result = reconcile_design_freshness_consistency(
+        {"dated_nav_controls_desktop": "yes"},
+        "A dated navigation style is clearly present in the header.",
+        {"status": "consistent", "dated_pattern_families": ["legacy navigation"]},
+        ["dated_nav_controls_desktop"],
+    )
+
+    assert result["status"] == "consistent"
+    assert result["narrative_conflict_detected"] is False
