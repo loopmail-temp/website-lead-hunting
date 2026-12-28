@@ -631,20 +631,25 @@ def main():
             "For all three factors, every severity claim must cite a specific evidence field, viewport, asset, control, or test result. "
             "The bridge is evidence organization only and does not change v25 weights, severity points, or score thresholds."
         )
-    adapter.install_text_only_nim(packet,audit,nim_api_key)
-    adapter.CURRENT_PACKET["screenshots_sent_to_nim"]=False
-    adapter.CURRENT_PACKET["image_payloads_sent_to_nim"]=False
-    adapter.CURRENT_PACKET["evidence_mode"]="ocr_dom_cv_text_only"
+    # Capture-only must not install or patch NIM transport at all. Build the
+    # exact same lossless prompt projection below, then run local tokenizer and
+    # reconstruction preflight without creating a request-capable adapter.
+    if not args.capture_audit_only:
+        adapter.install_text_only_nim(packet,audit,nim_api_key)
+    target_packet = packet if args.capture_audit_only else adapter.CURRENT_PACKET
+    target_packet["screenshots_sent_to_nim"]=False
+    target_packet["image_payloads_sent_to_nim"]=False
+    target_packet["evidence_mode"]="ocr_dom_cv_text_only"
     nim_derived_signals={key:value for key,value in derived_signals.items()
         if key not in {"factor_evidence_bridge","interaction_functional_audit",
                        "interaction_outcome_classification","image_evidence_review",
                        "local_image_asset_evidence"}}
-    adapter.CURRENT_PACKET["derived_visual_signals"]=nim_derived_signals
-    adapter.CURRENT_PACKET["factor_evidence_bridge"]=factor_evidence_bridge
-    adapter.CURRENT_PACKET["interaction_functional_audit"]=interaction_functional_audit
-    adapter.CURRENT_PACKET["ocr_structural_checks"]=structural_checks
-    adapter.CURRENT_PACKET["mobile_layout_geometry"]=packet["mobile_layout_geometry"]
-    adapter.CURRENT_PACKET["capture_view_inventory"]=list(VIEWS)
+    target_packet["derived_visual_signals"]=nim_derived_signals
+    target_packet["factor_evidence_bridge"]=factor_evidence_bridge
+    target_packet["interaction_functional_audit"]=interaction_functional_audit
+    target_packet["ocr_structural_checks"]=structural_checks
+    target_packet["mobile_layout_geometry"]=packet["mobile_layout_geometry"]
+    target_packet["capture_view_inventory"]=list(VIEWS)
     # Evidence is attached after the initial install/compaction; bound the final
     # packet only after every factor bridge and diagnostic object has been added.
     raw_evidence_size_audit=adapter.evidence_size_audit(packet)
