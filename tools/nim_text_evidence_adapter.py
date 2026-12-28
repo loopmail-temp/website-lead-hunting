@@ -979,7 +979,7 @@ def _deduplicate_prompt_evidence(value, path="$", seen=None, canonical_objects=N
         is_named_dom_record = path.startswith("$.browser_dom_ground_truth.") and path.count(".") == 2
         is_named_device_record = path in {"$.capture_metadata.desktop", "$.capture_metadata.mobile"}
         serialized = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if not (is_named_view_record or is_named_dom_record or is_named_device_record) and len(serialized) >= 64:
+        if path != "$" and not (is_named_view_record or is_named_dom_record or is_named_device_record) and len(serialized) >= 64:
             digest = __import__("hashlib").sha256(serialized.encode("utf-8")).hexdigest()
             canonical_id = "ev_" + digest[:24]
             canonical_path = seen.get(digest)
@@ -990,7 +990,7 @@ def _deduplicate_prompt_evidence(value, path="$", seen=None, canonical_objects=N
             canonical_objects[canonical_id] = {
                 "canonical_path": path,
                 "sha256": digest,
-                "value": None,
+                "value_json": None,
             }
             if isinstance(value, dict):
                 transformed = {
@@ -1002,7 +1002,7 @@ def _deduplicate_prompt_evidence(value, path="$", seen=None, canonical_objects=N
                     _deduplicate_prompt_evidence(item, f"{path}[{index}]", seen, canonical_objects)
                     for index, item in enumerate(value)
                 ]
-            canonical_objects[canonical_id]["value"] = transformed
+            canonical_objects[canonical_id]["value_json"] = json.dumps(transformed, ensure_ascii=False, separators=(",", ":"))
             return transformed
         if isinstance(value, dict):
             return {
@@ -1028,9 +1028,9 @@ def resolve_evidence_references(packet: dict) -> dict:
             if canonical_id in stack:
                 raise ValueError(f"Cyclic canonical evidence reference: {canonical_id}")
             record = registry.get(canonical_id)
-            if not isinstance(record, dict) or "value" not in record:
+            if not isinstance(record, dict) or "value_json" not in record:
                 raise ValueError(f"Unresolved canonical evidence reference: {canonical_id}")
-            return resolve(record["value"], stack + (canonical_id,))
+            return resolve(json.loads(record["value_json"]), stack + (canonical_id,))
         if isinstance(value, dict):
             return {key: resolve(item, stack) for key, item in value.items()}
         if isinstance(value, list):
@@ -1106,7 +1106,7 @@ def compact_card_evidence_text() -> str:
         "{\"$evidence_ref\":\"ev_<sha256-prefix>\",\"$occurrence_path\":\"...\","
         "\"$canonical_path\":\"...\"}. Resolve IDs only through the "
         "$canonical_evidence_objects table. Each table record contains canonical_path, "
-        "sha256, and value. Preserve occurrence_path as provenance.\n"
+        "sha256, and value_json (a JSON-encoded canonical value). Preserve occurrence_path as provenance.\n"
         + json.dumps(deduplicated, ensure_ascii=False, separators=(",", ":"))
     )
 
@@ -1310,7 +1310,7 @@ def _evidence_text() -> str:
     return (
         "CANONICAL EVIDENCE FORMAT v1: Repeated structures use stable IDs in $evidence_ref. "
         "Resolve each ID only through the $canonical_evidence_objects table in this same packet. "
-        "Each record contains canonical_path, sha256, and value; $occurrence_path records the "
+        "Each record contains canonical_path, sha256, and value_json; $occurrence_path records the "
         "location of this occurrence. Treat the referenced value exactly as if inline and retain "
         "all repeated occurrences and source locations.\\n"
         + packet_text
