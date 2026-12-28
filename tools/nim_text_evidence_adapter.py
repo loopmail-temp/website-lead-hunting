@@ -927,6 +927,24 @@ def build_text_evidence(capture_dir: Path, views: tuple[str, ...], url: str, cap
 
 
 
+
+def _bounded_prompt_value(value, depth: int = 0):
+    """Bound nested evidence objects before serialization into a provider prompt."""
+    if depth >= 7:
+        return "[nested evidence omitted at prompt boundary]"
+    if isinstance(value, dict):
+        return {str(key)[:100]: _bounded_prompt_value(item, depth + 1)
+                for key, item in list(value.items())[:36]}
+    if isinstance(value, (list, tuple)):
+        return [_bounded_prompt_value(item, depth + 1) for item in list(value)[:12]]
+    if isinstance(value, str):
+        return value[:1200]
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    return str(value)[:240]
+
+
+
 def compact_evidence_packet(packet: dict) -> dict:
     """Build a compact prompt projection; retain the complete packet in artifacts."""
     compact_views = {}
@@ -979,10 +997,10 @@ def compact_evidence_packet(packet: dict) -> dict:
             })
         compact_views[view_name] = {
             "dimensions_px": view.get("dimensions_px"),
-            "ocr_text": str(view.get("ocr_text") or "")[:2200],
+            "ocr_text": str(view.get("ocr_text") or "")[:1200],
             "ocr_word_count": view.get("ocr_word_count"),
             "ocr_mean_confidence": view.get("ocr_mean_confidence"),
-            "ocr_words": selected[:48],
+            "ocr_words": selected[:16],
             "regional_crop_count": view.get("regional_crop_count", 0),
             "regional_crops": regional_crops,
             "typography": {key: typography.get(key) for key in (
@@ -998,16 +1016,16 @@ def compact_evidence_packet(packet: dict) -> dict:
     scalar_fields = ("title", "url", "viewport", "document", "http_status", "body_background")
     for viewport, snapshot in (packet.get("browser_dom_ground_truth") or {}).items():
         item = {key: snapshot.get(key) for key in scalar_fields if key in snapshot}
-        item["body_text"] = str(snapshot.get("body_text") or "")[:5000]
-        item["footer_text"] = str(snapshot.get("footer_text") or "")[:2000]
+        item["body_text"] = str(snapshot.get("body_text") or "")[:2400]
+        item["footer_text"] = str(snapshot.get("footer_text") or "")[:900]
         item["text_blocks"] = [
             {key: block.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "lineHeight", "fontWeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "padding", "margin", "clientWidth")}
-            for block in (snapshot.get("text_blocks") or [])[:55] if isinstance(block, dict)]
+            for block in (snapshot.get("text_blocks") or [])[:18] if isinstance(block, dict)]
         for key in ("image_count", "loaded_image_count", "failed_image_count"):
             item[key] = snapshot.get(key)
         item["headings"] = [
             {key: heading.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "fontWeight", "lineHeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "parentStyle")}
-            for heading in (snapshot.get("headings") or [])[:24] if isinstance(heading, dict)]
+            for heading in (snapshot.get("headings") or [])[:14] if isinstance(heading, dict)]
         item["navs"] = [
             {"text": nav.get("text"), "box": nav.get("box"), "fontFamily":nav.get("fontFamily"), "fontSize":nav.get("fontSize"), "color":nav.get("color"), "background":nav.get("background"), "border":nav.get("border"), "borderRadius":nav.get("borderRadius"), "boxShadow":nav.get("boxShadow"),
              "links": [{"text": link.get("text"), "box": link.get("box")}
@@ -1015,16 +1033,16 @@ def compact_evidence_packet(packet: dict) -> dict:
             for nav in (snapshot.get("navs") or [])[:4] if isinstance(nav, dict)]
         item["links"] = [
             {key: link.get(key) for key in ("tag", "text", "type", "box", "fontSize", "fontFamily", "fontWeight", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "padding", "cursor", "disabled", "ariaExpanded")}
-            for link in (snapshot.get("links") or [])[:24] if isinstance(link, dict)]
+            for link in (snapshot.get("links") or [])[:18] if isinstance(link, dict)]
         item["images"] = [
             {key: image.get(key) for key in ("alt", "src", "naturalWidth", "naturalHeight", "rendered", "objectFit", "loading", "complete")}
-            for image in (snapshot.get("images") or [])[:24] if isinstance(image, dict)]
+            for image in (snapshot.get("images") or [])[:16] if isinstance(image, dict)]
         item["css_background_images"] = [
             {key: bg.get(key) for key in ("tag", "className", "backgroundSize", "box")}
             for bg in (snapshot.get("css_background_images") or [])[:18] if isinstance(bg, dict)]
         item["sections"] = [
             {key: section.get(key) for key in ("tag", "id", "className", "text", "box", "fontSize", "fontFamily", "color", "background", "border", "borderRadius", "boxShadow", "padding", "margin")}
-            for section in (snapshot.get("sections") or [])[:18] if isinstance(section, dict)]
+            for section in (snapshot.get("sections") or [])[:12] if isinstance(section, dict)]
         item["videos"] = [
             {key: video.get(key) for key in ("box", "width", "height", "hasSource")}
             for video in (snapshot.get("videos") or [])[:6] if isinstance(video, dict)]
@@ -1047,17 +1065,17 @@ def compact_evidence_packet(packet: dict) -> dict:
         "image_payloads_sent_to_nim": False,
         "candidate_id": packet.get("candidate_id"),
         "business_name": packet.get("business_name"),
-        "capture_metadata": capture_metadata,
+        "capture_metadata": _bounded_prompt_value(capture_metadata),
         "views": compact_views,
         "browser_dom_ground_truth": compact_dom,
         "interpretation_rules": packet.get("interpretation_rules") or [],
-        "derived_visual_signals": packet.get("derived_visual_signals") or {},
-        "navigation_quality_evidence": packet.get("navigation_quality_evidence") or {},
-        "mobile_navigation_interaction": packet.get("mobile_navigation_interaction") or {},
-        "factor_evidence_bridge": packet.get("factor_evidence_bridge") or {},
-        "interaction_functional_audit": packet.get("interaction_functional_audit") or {},
-        "ocr_structural_checks": packet.get("ocr_structural_checks") or {},
-        "mobile_layout_geometry": packet.get("mobile_layout_geometry") or {},
+        "derived_visual_signals": _bounded_prompt_value(packet.get("derived_visual_signals") or {}),
+        "navigation_quality_evidence": _bounded_prompt_value(packet.get("navigation_quality_evidence") or {}),
+        "mobile_navigation_interaction": _bounded_prompt_value(packet.get("mobile_navigation_interaction") or {}),
+        "factor_evidence_bridge": _bounded_prompt_value(packet.get("factor_evidence_bridge") or {}),
+        "interaction_functional_audit": _bounded_prompt_value(packet.get("interaction_functional_audit") or {}),
+        "ocr_structural_checks": _bounded_prompt_value(packet.get("ocr_structural_checks") or {}),
+        "mobile_layout_geometry": _bounded_prompt_value(packet.get("mobile_layout_geometry") or {}),
         "capture_view_inventory": packet.get("capture_view_inventory") or list(compact_views),
     }
 
@@ -1329,7 +1347,7 @@ def _cue_prompt() -> str:
         "image_text_obstruction={choice:yes|no|unclear,evidence:string}; "
         "large_blank_section_gap={choice:yes|no|unclear,evidence:string}. "
         "JSON schema: {cue_answers:{cue_id:yes|no|not_visible},cue_evidence:{cue_id:string},"
-        "design_freshness_justification:string,project_timing:{...},mobile_overflow:{...},"
+        "design_freshness_justification:string,design_freshness_reconciliation:{status:consistent|structured_narrative_conflict|insufficient_evidence,dated_positive_cues:[],modern_positive_cues:[],dated_pattern_families:[],named_areas:[],explanation:string},project_timing:{...},mobile_overflow:{...},"
         "image_text_obstruction:{...},large_blank_section_gap:{...},"
         "interaction_behavior_assessment:{choice:none|minor|moderate|severe|uncertain|not_applicable,evidence:string}}"
         "\nEVIDENCE PACKET:\n" + _evidence_text()
@@ -1500,6 +1518,43 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             "evidence": interaction_evidence[:1800],
             "functional_outcome_assessment": interaction_raw,
         }
+        design_ids = [cue_id for group_name in ("design_freshness_desktop", "design_freshness_mobile")
+                      for cue_id, _ in review.CUE_QUESTIONS.get(group_name, [])]
+        dated_positive = [cue_id for cue_id in design_ids if cue_answers.get(cue_id) == "yes"]
+        justification = str(parsed.get("design_freshness_justification") or "")
+        dated_negative_narrative = bool(re.search(
+            r"\\b(no dated (?:design|visual|style|pattern)|dated design is not established|no evidence of a dated|not dated)\\b",
+            justification, re.I))
+        dated_positive_narrative = bool(re.search(
+            r"\\b(dated (?:design|visual identity|style|patterns?) is (?:clearly )?(?:present|established)|clearly dated|pervasive dated)\\b",
+            justification, re.I))
+        model_reconciliation = parsed.get("design_freshness_reconciliation")
+        if not isinstance(model_reconciliation, dict):
+            model_reconciliation = {}
+        conflict = bool((dated_positive and dated_negative_narrative) or
+                        (not dated_positive and dated_positive_narrative))
+        reconciliation_status = ("structured_narrative_conflict" if conflict else
+                                 str(model_reconciliation.get("status") or
+                                     ("insufficient_evidence" if any(
+                                         cue_answers.get(cid) == "not_visible" for cid in design_ids)
+                                      else "consistent")))
+        design_reconciliation = {
+            "status": reconciliation_status,
+            "dated_positive_cues": dated_positive,
+            "modern_positive_cues": list(model_reconciliation.get("modern_positive_cues") or [])[:12],
+            "dated_pattern_families": list(model_reconciliation.get("dated_pattern_families") or [])[:12],
+            "named_areas": list(model_reconciliation.get("named_areas") or [])[:12],
+            "model_explanation": str(model_reconciliation.get("explanation") or "")[:1200],
+            "narrative_conflict_detected": conflict,
+            "interpretation": ("Keep design_freshness blocked; neither judgment overrides the other."
+                               if conflict else "No structured-versus-narrative conflict detected by the consistency check."),
+        }
+        if conflict:
+            print(json.dumps({"event": "design_freshness_structured_narrative_conflict",
+                              "dated_positive_cues": dated_positive[:20],
+                              "narrative_says_no_dated_design": dated_negative_narrative,
+                              "narrative_says_dated_design": dated_positive_narrative}), flush=True)
+
         calibration = {}
         recovered_calibration = []
         for key in ("project_timing", "mobile_overflow", "image_text_obstruction", "large_blank_section_gap"):
@@ -1524,6 +1579,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             "cue_answers": cue_answers, "cue_evidence": cue_evidence, "answers": answers,
             "focused_recheck": {"status": "not_needed_text_packet"},
             "focused_recheck_usage": {}, "design_freshness_justification": parsed.get("design_freshness_justification", ""),
+            "design_freshness_reconciliation": design_reconciliation,
             "factor_severities": {**factors, "interactions": interaction_choice}, "desktop_freshness": desktop, "mobile_freshness": mobile,
             "interaction_behavior_assessment": answers["interactions"],
             "calibration_cues": calibration,
