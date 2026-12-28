@@ -597,6 +597,12 @@ def main():
             "In that case modern_layout_responsive must be NO with exact capture width, layout width, scale, and effective rendered text size; do not infer responsiveness from zero CSS horizontal overflow. "
             "This responsive-layout failure is a layout_mobile usability finding, NOT evidence that the visual language is dated. Do not assign design_freshness minor/moderate/severe solely because modern_layout_responsive is NO or because text is scaled down. "
             "A nonzero design_freshness severity requires a separate positive dated-style/visual-age cue with its own named-area evidence; if none exists, return design_freshness uncertain rather than borrowing the mobile-layout defect. "
+            "DESIGN-FRESHNESS SELF-CONSISTENCY: Enumerate every design_freshness cue answered YES and classify it as a dated pattern, modern pattern, or neither. "
+            "For each dated YES, cite the exact cue ID, measured property/value, named page area, and independent pattern family; repeated descriptions of one CSS/layout condition count once. "
+            "Reconcile that inventory explicitly with design_freshness_justification. Do not say no dated design is established while retaining dated YES answers without explaining each cue. "
+            "Do not claim a dated identity when structured cues do not support it. If structured answers and narrative cannot be reconciled, set design_freshness_reconciliation.status to structured_narrative_conflict and preserve uncertainty. "
+            "Modern hierarchy, consistent components, or neutral colors do not automatically negate a separately evidenced dated pattern in another area. "
+            "Return design_freshness_reconciliation with dated_positive_cues, modern_positive_cues, dated_pattern_families, named_areas, and explanation. "
             "Use document width minus CSS layout viewport width only for true horizontal overflow; report desktop-width scaling separately. "
             "Do not claim a cue is NO if its corresponding view or measurement is absent. "
             "If conditional_retry_focus_factors is present, revisit only those named factors and cite the supplied evidence that resolves the missing replicate observation; do not repeat a prior conclusion without re-evaluating its measurements. "
@@ -633,7 +639,12 @@ def main():
     adapter.CURRENT_PACKET["ocr_structural_checks"]=structural_checks
     adapter.CURRENT_PACKET["mobile_layout_geometry"]=packet["mobile_layout_geometry"]
     adapter.CURRENT_PACKET["capture_view_inventory"]=list(VIEWS)
+    # Evidence is attached after the initial install/compaction; bound the final
+    # packet only after every factor bridge and diagnostic object has been added.
+    adapter.CURRENT_PACKET=adapter.compact_evidence_packet(adapter.CURRENT_PACKET)
     adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
+    if len(adapter.CURRENT_EVIDENCE_TEXT)>90000:
+        raise RuntimeError("Compacted NIM evidence packet exceeded the 90,000-character prompt budget.")
     adapter._cue_prompt=v10_text_only_prompt
     NIM_EVIDENCE_DELIVERY_AUDIT=[]
     current_replicate=0
@@ -1201,6 +1212,7 @@ def main():
             "replicate":replicate,"model":response.get("model"),"usage":response.get("usage") or {},
             "cue_answers":response.get("cue_answers") or {},"cue_evidence":response.get("cue_evidence") or {},
             "design_freshness_justification":response.get("design_freshness_justification") or "",
+            "design_freshness_reconciliation":response.get("design_freshness_reconciliation") or {},
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
             "evidence_delivery_audit":response.get("evidence_delivery_audit"),
             "focused_factor_recheck":response.get("focused_factor_recheck"),
