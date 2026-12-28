@@ -1567,7 +1567,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     def request_nim(_api_key, state, assets):
         """Analyze one replicate through bounded evidence calls and one cue synthesis."""
         from nim_token_aware_pipeline import (
-            estimate_tokens, run_multicall_pipeline,
+            estimate_tokens, run_multicall_pipeline, validate_batch_observations,
         )
         all_ids = list(dict.fromkeys(cue_id for group in review.CUE_QUESTIONS.values() for cue_id, _ in group))
         questions = {
@@ -1577,8 +1577,9 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         request_audit = []
         usages = []
         models = []
-        max_prompt_tokens = 180_000
-        reserved_prompt_tokens = 30_000
+        # Smaller input partitions keep extraction output bounded as well.
+        max_prompt_tokens = 60_000
+        reserved_prompt_tokens = 15_000
 
         def record_usage(payload, request_kind, batch_index=None):
             usage = payload.get("usage") or {}
@@ -1602,9 +1603,11 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 "in this same batch. String fragments with the same path are consecutive pieces and must be read "
                 "in fragment_index order. Do not infer from absent evidence and do not claim to see screenshots. "
                 "Return concise, concrete observations relevant to the production cue inventory. Every observation "
-                "must include cue_id, exact source_path, and a factual observation. Do not create observations "
-                "for cues with no relevant evidence in this batch. Do not return yes/no cue decisions, severities, "
-                "factor scores, an overall score, or a verdict. Return JSON only as "
+                "must include cue_id, exact source_path, and one factual observation. Return at most 16 observations "
+                "total for this batch; prefer the strongest distinct facts and omit weak or duplicate details. "
+                "Keep each observation at or below 240 characters. Do not create observations for cues with no relevant "
+                "evidence in this batch. Do not return yes/no cue decisions, severities, factor scores, an overall score, "
+                "or a verdict. Return only this compact JSON object "
                 "{\"observations\":[{\"cue_id\":\"production cue id\","
                 "\"source_path\":[\"top-level field\",\"nested field or view\"],"
                 "\"observation\":\"measured or directly observed fact\"}]}. "
@@ -1619,12 +1622,35 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                     f"Evidence batch {batch['batch_index']} prompt preflight exceeded "
                     f"the {max_prompt_tokens}-token safety budget ({estimated})."
                 )
+            print(json.dumps({
+                "event": "nim_evidence_batch_started",
+                "batch_index": batch["batch_index"],
+                "batch_count": batch["batch_count"],
+                "atom_count": len(batch.get("atoms") or []),
+                "batch_json_chars": len(batch_json),
+                "prompt_chars": len(prompt),
+                "estimated_prompt_tokens": estimated,
+                "max_observations": 16,
+                "max_observation_chars": 240,
+            }), flush=True)
             payload, response_text = _post_text(
                 api_key, prompt, 2048, request_kind="evidence_batch_analysis"
             )
+            finish_reason = ((payload.get("choices") or [{}])[0].get("finish_reason"))
+            if finish_reason == "length":
+                print(json.dumps({
+                    "event": "nim_evidence_batch_truncated",
+                    "batch_index": batch["batch_index"],
+                    "batch_count": batch["batch_count"],
+                    "response_chars": len(response_text),
+                    "completion_tokens": (payload.get("usage") or {}).get("completion_tokens"),
+                    "finish_reason": finish_reason,
+                }), flush=True)
+                raise ValueError(f"NIM evidence batch {batch['batch_index']} response was truncated at the completion limit.")
             parsed_batch = _parse_json(
                 response_text, lambda obj: isinstance(obj.get("observations"), list)
             )
+            parsed_batch = validate_batch_observations(parsed_batch, batch, all_ids)
             observations = []
             for item in parsed_batch.get("observations") or []:
                 if not isinstance(item, dict):
@@ -1637,7 +1663,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 observations.append({
                     "cue_id": cue_id,
                     "source_path": source_path,
-                    "observation": observation[:1200],
+                    "observation": observation[:240],
                 })
             record_usage(payload, "evidence_batch_analysis", batch["batch_index"])
             print(json.dumps({
