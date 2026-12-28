@@ -1693,6 +1693,146 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             **payload["multicall_audit"],
             "aggregate_usage": usage_totals,
         }), flush=True)
+        cue_answers = parsed.get("cue_answers") or {}
+        cue_evidence = parsed.get("cue_evidence") or {}
+        recovered_cues = []
+        for cue_id in all_ids:
+            choice = str(cue_answers.get(cue_id) or "").casefold().strip()
+            note = str(cue_evidence.get(cue_id) or "").strip()
+            if choice not in {"yes", "no", "not_visible"} or not note:
+                cue_answers[cue_id] = "not_visible"
+                cue_evidence[cue_id] = (
+                    "Unverified: final synthesis omitted a valid answer or evidence note. "
+                    "The available evidence does not establish this cue."
+                )
+                recovered_cues.append(cue_id)
+            elif any(token in note.casefold() for token in ("desktop_bottom_view", "mobile_bottom_view")):
+                cue_answers[cue_id] = "not_visible"
+                cue_evidence[cue_id] = (
+                    "Unverified: synthesis cited a view name outside the twelve-view protocol."
+                )
+                recovered_cues.append(cue_id)
+        if recovered_cues:
+            print(json.dumps({
+                "event": "nim_response_omissions_recovered",
+                "request_type": "final_synthesis_cues",
+                "count": len(recovered_cues),
+                "cue_ids": recovered_cues[:30],
+            }), flush=True)
+        cue_answers, cue_evidence, guarded_cues = _sanitize_cue_evidence(
+            cue_answers, cue_evidence, review
+        )
+        factors, desktop, mobile = v9.cue_factor_severities(cue_answers)
+        factor_cues = {
+            "hero_imagery": [x[0] for x in review.CUE_QUESTIONS.get("hero_imagery", [])],
+            "image_quality": [x[0] for x in review.CUE_QUESTIONS.get("image_quality", [])],
+            "broken_images": [x[0] for x in review.CUE_QUESTIONS.get("broken_images", [])],
+            "design_freshness": [x[0] for x in review.CUE_QUESTIONS.get("design_freshness_desktop", [])]
+                + [x[0] for x in review.CUE_QUESTIONS.get("design_freshness_mobile", [])],
+            "readability": [x[0] for x in review.CUE_QUESTIONS.get("readability", [])],
+            "layout_mobile": [x[0] for x in review.CUE_QUESTIONS.get("layout_mobile", [])],
+        }
+        answers = {}
+        for factor in review.VISUAL_FACTORS:
+            ids = factor_cues.get(factor, [])
+            unseen = [cid for cid in ids if cue_answers.get(cid) == "not_visible"]
+            positives = [cid for cid in ids if cue_answers.get(cid) == "yes"]
+            choice = factors.get(factor, "none")
+            if ids and all(cue_answers.get(cid) == "not_visible" for cid in ids):
+                choice = "uncertain"
+            critical_unknowns = {
+                "image_quality": {"blurry_images", "inconsistent_imagery"},
+            }
+            if not positives and any(
+                cue_answers.get(cid) == "not_visible"
+                for cid in critical_unknowns.get(factor, set())
+            ):
+                choice = "uncertain"
+            evidence = "; ".join(
+                str(cue_evidence.get(cid) or "") for cid in ids
+                if cue_answers.get(cid) == "yes" and cue_evidence.get(cid)
+            )
+            if ids and unseen and len(unseen) == len(ids) and not positives:
+                evidence = (
+                    f"Evidence limitation: all {factor} cues were not_visible or had "
+                    "unverifiable view citations. This factor is unverified and must not "
+                    "be treated as a clean zero-point assessment."
+                )
+            if not evidence:
+                evidence = (
+                    "Evidence packet contained no positive cue; see per-cue visibility "
+                    "and structured evidence."
+                )
+            answers[factor] = {
+                "choice": choice, "confidence": None, "probabilities": {},
+                "evidence": evidence[:1800],
+            }
+        interaction_raw = parsed.get("interaction_behavior_assessment") or {}
+        interaction_choice = str(interaction_raw.get("choice") or "").casefold().strip()
+        interaction_evidence = str(interaction_raw.get("evidence") or "").strip()
+        if interaction_choice not in {
+            "none", "minor", "moderate", "severe", "uncertain", "not_applicable"
+        } or not interaction_evidence:
+            interaction_choice = "uncertain"
+            interaction_evidence = (
+                "Unverified: final synthesis omitted a valid interaction assessment or "
+                "evidence note; observed interaction audit results remain authoritative."
+            )
+        answers["interactions"] = {
+            "choice": interaction_choice, "confidence": None, "probabilities": {},
+            "evidence": interaction_evidence[:1800],
+            "functional_outcome_assessment": interaction_raw,
+        }
+        design_ids = [
+            cue_id for group_name in ("design_freshness_desktop", "design_freshness_mobile")
+            for cue_id, _ in review.CUE_QUESTIONS.get(group_name, [])
+        ]
+        justification = str(parsed.get("design_freshness_justification") or "")
+        design_reconciliation = reconcile_design_freshness_consistency(
+            cue_answers, justification, parsed.get("design_freshness_reconciliation"), design_ids
+        )
+        calibration = {}
+        recovered_calibration = []
+        for key in ("project_timing", "mobile_overflow", "image_text_obstruction", "large_blank_section_gap"):
+            item = parsed.get(key) or {}
+            if not isinstance(item, dict):
+                item = {}
+            if key == "project_timing":
+                if not str(item.get("evidence") or "").strip() or not item:
+                    recovered_calibration.append(key)
+                item = norm_project_timing(item)
+            else:
+                if not str(item.get("evidence") or "").strip() or not item:
+                    recovered_calibration.append(key)
+                item["choice"] = norm_bool(item.get("choice"))
+                item["evidence"] = str(item.get("evidence") or "").strip() or (
+                    "Unverified: final synthesis omitted this supplemental evidence."
+                )
+            calibration[key] = item
+        if recovered_calibration:
+            print(json.dumps({
+                "event": "nim_response_omissions_recovered",
+                "request_type": "final_synthesis_supplemental",
+                "fields": recovered_calibration,
+            }), flush=True)
+        return {
+            "model": payload.get("model") or TEXT_MODEL,
+            "usage": payload.get("usage") or {},
+            "multicall_audit": payload.get("multicall_audit") or {},
+            "cue_answers": cue_answers,
+            "cue_evidence": cue_evidence,
+            "answers": answers,
+            "focused_recheck": {"status": "not_needed_text_packet"},
+            "focused_recheck_usage": {},
+            "design_freshness_justification": justification,
+            "design_freshness_reconciliation": design_reconciliation,
+            "factor_severities": {**factors, "interactions": interaction_choice},
+            "desktop_freshness": desktop,
+            "mobile_freshness": mobile,
+            "interaction_behavior_assessment": answers["interactions"],
+            "calibration_cues": calibration,
+        }
+
     def post_text_only(prompt, max_tokens=8192, request_kind="focused_required_factor_evidence"):
         """Send a text-only follow-up with the exact credential captured by the primary NIM adapter."""
         return _post_text(api_key, prompt, max_tokens, request_kind=request_kind)
