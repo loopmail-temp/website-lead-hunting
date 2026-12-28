@@ -89,10 +89,12 @@ See [creative-stone-run134-value-review.md](creative-stone-run134-value-review.m
 
 ## Value/provenance refinement pass
 
-The revised evidence projection now carries recomputed contrast samples with background provenance, viewport-visible target counts, overlap identity classifications, heading scroll/client geometry, and navigation outcome status counts. The rebuilt packet with this added evidence is **941,891 bytes** (77.42% below the 4,172,208-byte deduplicated packet; 92.00% below the full 11,776,801-byte JSON).
+The revised evidence projection now carries recomputed contrast samples with background provenance, viewport-visible target counts, overlap identity classifications, heading scroll/client geometry, and navigation outcome status counts. The rebuilt packet with this added evidence is **approximately 0.94 MB** (about 77.4% below the 4,172,208-byte deduplicated packet; about 92.0% below the full 11,776,801-byte JSON).
 
-The conservative cue disposition is now **13 supported narrowly, 26 partial, 18 unassessable, one not applicable**. Footer dark-text legibility was downgraded to partial because the original capture lacks a compositing trace for the stored effective background. The historical header overlap records also lack element/ancestor identity and therefore remain ambiguous.
+The conservative cue disposition is now **13 supported narrowly, 27 partial, 17 unassessable, one not applicable**. Footer dark-text legibility was downgraded to partial because the original capture lacks a compositing trace for the stored effective background. The historical header overlap records also lack element/ancestor identity and therefore remain ambiguous.
 
 The new capture instrumentation now retains solid ancestor background compositing traces (and explicitly marks image/opacity backgrounds unresolved), element identity and parent-chain information for hitbox review, viewport intersection counts, and heading scroll/client dimensions. This improves subsequent captures but does not retroactively fill Run #134's missing fields.
 
 See [the updated value-level review](creative-stone-run134-value-review.md) for measurements and limitations. No new capture, NIM request, scoring, or replicate was performed.
+
+The hero text review also distinguished the large desktop slogan baked into the background image from the separate live CTA link. Mobile logo lettering is likewise part of the image. The text-dominance cue remains partial because the decision threshold is not calibrated.
