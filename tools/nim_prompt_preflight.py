@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from typing import Any, Callable
+import hashlib
+import json
 
 
 def count_chat_template_tokens(tokenizer: Any, messages: list[dict]) -> int:
@@ -36,16 +38,23 @@ def _worst_case_synthesis_payload(batches: list[dict], cue_ids: list[str],
                  if isinstance(atom, dict) and isinstance(atom.get("path"), list)]
         if not paths:
             raise ValueError(f"Batch {batch.get('batch_index')} has no source paths.")
-        # Use the longest actual path and distinct cue IDs to conservatively
-        # bound each batch's allowed 16 observations at 240 characters each.
-        longest_path = max(paths, key=lambda value: len(str(value)))
+        # Select the 16 largest distinct cue/path combinations. Each is a
+        # valid source path from this batch and carries the maximum 240-char note.
+        pairs = [
+            (cue_id, path)
+            for cue_id in cue_ids
+            for path in paths
+        ]
+        pairs.sort(
+            key=lambda pair: len(json.dumps(
+                {"cue_id": pair[0], "source_path": pair[1], "observation": "X" * 240},
+                ensure_ascii=False, separators=(",", ":")
+            )),
+            reverse=True,
+        )
         observations = [
-            {
-                "cue_id": cue_ids[index],
-                "source_path": longest_path,
-                "observation": "X" * 240,
-            }
-            for index in range(min(16, len(cue_ids)))
+            {"cue_id": cue_id, "source_path": path, "observation": "X" * 240}
+            for cue_id, path in pairs[:16]
         ]
         batch_results.append({
             "batch_index": batch["batch_index"],
@@ -89,6 +98,9 @@ def run_exact_prompt_preflight(
             "passes": total <= max_request_tokens,
             "prompt_characters": len(prompt),
             "message_count": len(messages),
+            "formatted_messages_sha256": hashlib.sha256(json.dumps(
+                messages, ensure_ascii=False, separators=(",", ":")
+            ).encode("utf-8")).hexdigest(),
         }
         batch_records.append(record)
         if not record["passes"]:
@@ -120,6 +132,9 @@ def run_exact_prompt_preflight(
         "passes": synthesis_total <= max_request_tokens,
         "prompt_characters": len(synthesis_prompt),
         "message_count": len(synthesis_messages),
+        "formatted_messages_sha256": hashlib.sha256(json.dumps(
+            synthesis_messages, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8")).hexdigest(),
     }
     if not synthesis_record["passes"]:
         violations.append({
@@ -136,6 +151,7 @@ def run_exact_prompt_preflight(
             "class": type(tokenizer).__name__,
             "name_or_path": getattr(tokenizer, "name_or_path", None),
             "vocab_size": getattr(tokenizer, "vocab_size", None),
+            "revision": getattr(tokenizer, "init_kwargs", {}).get("_commit_hash"),
             "chat_template_counting": True,
             "enable_thinking": False,
         },
