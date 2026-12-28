@@ -94,7 +94,7 @@ async def collect_phase1_layout_diagnostics(page, profile: dict) -> dict:
             a_identity:targets[i].identity,b_identity:targets[j].identity,
             relationship:aContains?'a_contains_b':bContains?'b_contains_a':common?'shared_ancestor':'no_shared_element_ancestor_detected',
             common_ancestor:common?{tag:common.tagName,id:common.id||null,class_name:String(common.className||'').slice(0,100)}:null,
-            same_hit_target:targets[i].hit_test_tag===targets[j].hit_test_tag,
+            same_hit_test_tag:targets[i].hit_test_tag===targets[j].hit_test_tag,
             intersection_px:{width:round(w),height:round(h),area:round(w*h)}});
         }
       }
