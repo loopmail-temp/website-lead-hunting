@@ -5,6 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from nim_text_evidence_adapter import compact_evidence_packet
 from nim_text_evidence_adapter import (
     EVIDENCE_BATCH_COMPLETION_TOKENS,
+    EVIDENCE_BATCH_MAX_PROMPT_TOKENS,
     _estimate_evidence_batch_prompt_tokens,
     _raise_if_evidence_batch_truncated,
 )
@@ -236,6 +237,7 @@ def test_design_freshness_consistency_check_accepts_aligned_dated_judgment():
 
 def test_evidence_batch_uses_64k_completion_budget_in_preflight():
     assert EVIDENCE_BATCH_COMPLETION_TOKENS == 64_000
+    assert EVIDENCE_BATCH_MAX_PROMPT_TOKENS == 131_745
     assert _estimate_evidence_batch_prompt_tokens("prompt", lambda _: 18_650) == 82_650
 
 
