@@ -222,13 +222,16 @@ def test_phase1_touch_inventory_includes_common_custom_semantics_and_reports_lis
         browser.close()
 
 
-def test_phase1_compact_nim_projection_does_not_forward_new_diagnostic_signals():
+def test_phase1_compact_nim_projection_preserves_diagnostics_as_context_only():
     packet = {
         "evidence_mode": "text_only",
-        "phase1_layout_diagnostics": {"diagnostic_only": True, "secret_new_signal": "must_not_be_sent"},
+        "phase1_layout_diagnostics": {"diagnostic_only": True, "new_signal": "preserve_for_audit"},
         "browser_dom_ground_truth": {},
         "views": {},
     }
     compact = compact_evidence_packet(packet)
-    assert "phase1_layout_diagnostics" not in compact
-    assert "secret_new_signal" not in str(compact)
+    assert compact["phase1_layout_diagnostics"] == {
+        "diagnostic_only": True,
+        "new_signal": "preserve_for_audit",
+    }
+    assert "preserve_for_audit" in str(compact)
