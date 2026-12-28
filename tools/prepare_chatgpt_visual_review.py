@@ -55,10 +55,19 @@ def content_aware_mid_position(flow: dict, max_scroll: int, crop_height: int) ->
         top = crop_top(candidate)
         return top, (f"content-aware viewport crop centered on first meaningful {candidate.get('type', 'image')} "
                      f"at document y={image_y}px ({candidate.get('alt') or 'no alt text'})")
-    # Match the capture validator's 150px minimum. A percentage of the page
-    # range under-scrolls pages with 151–599px of available movement (for
-    # example, 200px produced a 50px crop and blocked every provider).
-    fallback_top = minimum_mid_top
+    # Older candidate ledgers retain page-flow landmarks but do not include
+    # the newer content_images inventory. Preserve useful mid-page coverage
+    # without treating an unmeasured image as dimension-qualified evidence.
+    contact_form = flow.get("first_contact_form")
+    if (crop_height < 900 and isinstance(contact_form, dict)
+            and isinstance(contact_form.get("document_y"), (int, float))):
+        # Keep the contact section in the central portion of a mobile crop.
+        fallback_top = max(minimum_mid_top, min(max_scroll,
+                              int(contact_form["document_y"] - crop_height * 0.555)))
+        return fallback_top, "legacy page-flow fallback positioned around the first contact form"
+    # For desktop full-page captures, retain the established quarter-scroll
+    # fallback, bounded by the verified scroll range.
+    fallback_top = max(minimum_mid_top, min(max_scroll, round(max_scroll * 0.25)))
     return fallback_top, "fallback viewport crop below the initial view; no meaningful below-the-fold image available"
 
 
