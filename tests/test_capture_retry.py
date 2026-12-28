@@ -6,8 +6,9 @@ from tools.capture_human_high_calibration import SiteCaptureHTTPError, capture
 
 
 class Response:
-    def __init__(self, status, retry_after=""):
+    def __init__(self, status, retry_after="", url="https://example.com"):
         self.status = status
+        self.url = url
         self.headers = {"retry-after": retry_after} if retry_after else {}
 
 
