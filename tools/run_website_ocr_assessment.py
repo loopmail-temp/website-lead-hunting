@@ -1569,3 +1569,5 @@ def main():
     if not identity_ok:
         raise RuntimeError("NIM model identity, text-only privacy, or per-replicate factor evidence bridge delivery verification failed.")
 if __name__=="__main__": raise SystemExit(main())
+
+# Regression validation checkpoint: canonical bridge references are resolved before prompt guard.
