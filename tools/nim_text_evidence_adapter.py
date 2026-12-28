@@ -968,6 +968,35 @@ def reconcile_design_freshness_consistency(cue_answers: dict, justification: str
 
 
 
+def _deduplicate_prompt_evidence(value, path="$", seen=None):
+    """Replace exact repeated objects with lossless references to their first occurrence.
+
+    Array positions and named view records are preserved. A reference points to the
+    first canonical JSON path; no unique values are shortened or discarded.
+    """
+    if seen is None:
+        seen = {}
+    if isinstance(value, (dict, list)):
+        is_named_view_record = path.startswith("$.views.") and path.count(".") == 2
+        serialized = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if not is_named_view_record and len(serialized) >= 64:
+            digest = __import__("hashlib").sha256(serialized.encode("utf-8")).hexdigest()
+            canonical_path = seen.get(digest)
+            if canonical_path is not None:
+                return {"$evidence_ref": canonical_path}
+            seen[digest] = path
+        if isinstance(value, dict):
+            return {
+                key: _deduplicate_prompt_evidence(item, f"{path}.{key}", seen)
+                for key, item in value.items()
+            }
+        return [
+            _deduplicate_prompt_evidence(item, f"{path}[{index}]", seen)
+            for index, item in enumerate(value)
+        ]
+    return value
+
+
 def compact_evidence_packet(packet: dict) -> dict:
     """Preserve all evidence and replace only exact repeated structures with references."""
     prompt_packet = dict(packet or {})
