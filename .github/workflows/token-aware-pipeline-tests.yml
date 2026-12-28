@@ -4,12 +4,6 @@ on:
   push:
     branches:
       - duckai-chatgpt
-    paths:
-      - "tools/nim_token_aware_pipeline.py"
-      - "tests/test_nim_token_aware_pipeline.py"
-      - "tools/nim_text_evidence_adapter.py"
-      - "tools/run_website_ocr_assessment.py"
-      - ".github/workflows/token-aware-pipeline-tests.yml"
   workflow_dispatch:
 
 permissions:
