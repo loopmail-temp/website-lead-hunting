@@ -1,6 +1,6 @@
 Target business: Creative Stone and Woodwork
 Target URL: https://www.creativestoneandwoodwork.com/
 Replicates: 1
-Capture audit only: false
+Capture audit only: true
 Navigation review: data/calibration/creative-stone-nested-mobile-navigation-review.json
-# creative-stone-single-diagnostic-replicate-131745-prompt-budget-2026-12-28
+# creative-stone-fresh-capture-only-preflight-2026-12-28
