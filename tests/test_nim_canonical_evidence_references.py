@@ -125,6 +125,32 @@ class CanonicalEvidenceReferenceTests(unittest.TestCase):
             self.assertEqual(len(record["sha256"]), 64)
             self.assertEqual(reference["$sha256"], record["sha256"])
 
+    def test_factor_evidence_bridge_resolves_when_top_level_copy_is_deduplicated(self):
+        bridge = {
+            "schema_version": "factor-evidence-bridge-v1",
+            "hero_imagery": {"caption_status": "complete", "caption": "A stone patio project"},
+            "image_quality": {"content_asset_evidence": [{"asset_id": "asset-1", "review_eligible": True}]},
+            "interactions": {"outcome_classification": {"verified_success": 2, "verified_failure": 0}},
+        }
+        packet = {
+            "derived_visual_signals": {"factor_evidence_bridge": bridge},
+            "factor_evidence_bridge": bridge,
+            "views": {"desktop_top": {"ocr_text": "Welcome"}},
+        }
+        compacted = adapter.compact_evidence_packet(packet)
+        self.assertIn("$evidence_ref", compacted["factor_evidence_bridge"])
+        restored = adapter.resolve_evidence_references(compacted)
+        self.assertEqual(restored["factor_evidence_bridge"], bridge)
+        serialized_packet = __import__("json").dumps(compacted, ensure_ascii=False, separators=(",", ":"))
+        serialized_bridge = __import__("json").dumps(bridge, ensure_ascii=False, separators=(",", ":"))
+        self.assertIn(serialized_bridge, serialized_packet)
+
+    def test_missing_canonical_bridge_reference_fails_closed(self):
+        packet = {"factor_evidence_bridge": {"$evidence_ref": "ev_missing"},
+                  "$canonical_evidence_objects": {}}
+        with self.assertRaisesRegex(ValueError, "Unresolved canonical evidence reference"):
+            adapter.resolve_evidence_references(packet)
+
     def test_field_size_audit_reports_exact_repeats_without_mutating_packet(self):
         packet = self.make_packet()
         before = copy.deepcopy(packet)
