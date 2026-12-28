@@ -162,7 +162,7 @@ def partition_evidence_packet(packet: dict, max_tokens: int = 160_000,
 
         batches.append(current)
         current = list(unit_atoms)
-        current_atom_bytes = unit_atom_bytes - (len(unit_atoms) - 1 if len(unit_atoms) > 1 else 0)
+        current_atom_bytes = unit_atom_bytes
         current_group_bytes = len(_json(group).encode("utf-8")) if group else 0
         current_groups = {group} if group else set()
         single_bytes = fixed_bytes + current_atom_bytes + current_group_bytes
