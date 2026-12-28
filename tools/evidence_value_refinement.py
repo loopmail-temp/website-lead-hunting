@@ -76,7 +76,7 @@ def _overlaps(phase):
             out.append({"profile":p.get("name"),"a":{"index":pair.get("a"),"identity":a.get("identity"),"parent_chain":a.get("parent_chain"),"box":ba},
                 "b":{"index":pair.get("b"),"identity":b.get("identity"),"parent_chain":b.get("parent_chain"),"box":bb},
                 "relationship":pair.get("relationship","not_captured"),"common_ancestor":pair.get("common_ancestor"),
-                "same_hit_target":pair.get("same_hit_target"),"intersection_px":pair.get("intersection_px"),
+                "same_hit_test_tag":pair.get("same_hit_test_tag"),"intersection_px":pair.get("intersection_px"),
                 "classification":"nested_or_shared_target" if pair.get("relationship") in {"a_contains_b","b_contains_a"} else
                     "shared_ancestor_overlap_requires_hit_target_review" if pair.get("relationship")=="shared_ancestor" else
                     "identity_or_relationship_unavailable_do_not_call_collision"})
