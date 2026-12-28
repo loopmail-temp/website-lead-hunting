@@ -1342,7 +1342,7 @@ def build_nim_prompt_packet(packet: dict) -> dict:
                 # the literal OCR transcript. Preserve it as structured evidence, but
                 # only when the OCR prefix is byte-for-byte reconstructed and the
                 # suffix is valid JSON. Any other mismatch remains fail-closed.
-                marker = "\\nSTRUCTURED OCR RUBRIC CHECKS: "
+                marker = "\nSTRUCTURED OCR RUBRIC CHECKS: "
                 expected_prefix = reconstructed + marker
                 if not isinstance(derived_text, str) or not derived_text.startswith(expected_prefix):
                     raise ValueError(f"Derived OCR text does not match retained OCR words: {view_id}")
