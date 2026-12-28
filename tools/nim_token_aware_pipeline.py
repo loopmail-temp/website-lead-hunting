@@ -22,6 +22,16 @@ def packet_sha256(packet: Any) -> str:
     return hashlib.sha256(_json(packet).encode("utf-8")).hexdigest()
 
 
+def normalize_json_packet(packet: Any) -> Any:
+    """Normalize in-memory values to the exact JSON transport representation.
+
+    JSON object keys are strings on the wire. Numeric mapping keys (for example
+    histogram buckets) must be normalized before path partitioning so offline
+    reconstruction matches what the provider actually receives.
+    """
+    return json.loads(json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
+
+
 def estimate_tokens(value: Any) -> int:
     """Conservative preflight estimate; UTF-8 bytes upper-bound ordinary token counts."""
     encoded = value if isinstance(value, bytes) else (
