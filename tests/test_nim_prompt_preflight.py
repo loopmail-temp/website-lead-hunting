@@ -63,6 +63,24 @@ class ExactPromptPreflightTests(unittest.TestCase):
         self.assertEqual(result["status"], "failed_closed")
         self.assertEqual(result["violations"][0]["request_kind"], "evidence_batch_analysis")
 
+    def test_synthesis_budget_fails_closed_independently(self):
+        batch_builder, synthesis_builder, cue_prompt, messages = builders()
+        tokenizer = FakeTokenizer(fixed_tokens=1)
+        def oversized_synthesis(payload, retry_focus, cue_prompt_fn):
+            return "S" * 70000
+        batches = [{"batch_index": 0, "atoms": [{"path": ["views", "desktop_top"]}]}]
+        result = run_exact_prompt_preflight(
+            tokenizer=tokenizer, batches=batches, questions={}, cue_ids=["cue-a"],
+            source_packet_sha256="a" * 64, cue_prompt_fn=cue_prompt,
+            retry_focus=[], max_request_tokens=70000,
+            batch_completion_tokens=64000, synthesis_completion_tokens=8192,
+            batch_prompt_builder=batch_builder, synthesis_prompt_builder=oversized_synthesis,
+            messages_builder=messages,
+        )
+        self.assertTrue(result["batches"][0]["passes"])
+        self.assertFalse(result["synthesis"]["passes"])
+        self.assertEqual(result["violations"][0]["request_kind"], "final_cue_synthesis")
+
     def test_synthesis_is_checked_separately_with_8192_completion(self):
         batch_builder, synthesis_builder, cue_prompt, messages = builders()
         tokenizer = FakeTokenizer(fixed_tokens=1)
