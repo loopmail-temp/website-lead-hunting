@@ -167,3 +167,5 @@ class CanonicalEvidenceReferenceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# CI validation checkpoint for the factor-evidence bridge regression.
