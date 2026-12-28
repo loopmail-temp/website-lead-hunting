@@ -1308,10 +1308,11 @@ def _parse_json(text: str, predicate) -> dict:
 def _evidence_text() -> str:
     packet_text = CURRENT_EVIDENCE_TEXT or json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
     return (
-        "LOSSLESS EVIDENCE REFERENCES: Some repeated, structurally identical objects are represented "
-        "as {\"$evidence_ref\": \"JSON_PATH\"}. Resolve that path against this same evidence packet "
-        "and use the referenced object exactly as if it appeared inline. References do not indicate "
-        "missing evidence. Array positions and counts are preserved; do not ignore repeated references.\n"
+        "CANONICAL EVIDENCE FORMAT v1: Repeated structures use stable IDs in $evidence_ref. "
+        "Resolve each ID only through the $canonical_evidence_objects table in this same packet. "
+        "Each record contains canonical_path, sha256, and value; $occurrence_path records the "
+        "location of this occurrence. Treat the referenced value exactly as if inline and retain "
+        "all repeated occurrences and source locations.\\n"
         + packet_text
     )
 
