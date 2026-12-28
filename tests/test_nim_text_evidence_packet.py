@@ -24,8 +24,8 @@ def test_compact_packet_keeps_factor_evidence_bridge_as_top_level_prompt_evidenc
     assert packet["factor_evidence_bridge"]["hero_imagery"]["by_viewport"]["desktop"]["service_relevance_evidence"]["state"] == "service_context_alignment_detected"
     assert packet["factor_evidence_bridge"]["image_quality"]["content_asset_evidence"][0]["review_eligible"] is True
     assert packet["factor_evidence_bridge"]["interactions"]["outcome_classification"]["inconclusive_timeout_count"] == 3
-    assert packet["interaction_functional_audit"]["outcome_classification"] == {
-        "$evidence_ref": "$.factor_evidence_bridge.interactions.outcome_classification"
+    assert packet["interaction_functional_audit"] == {
+        "$evidence_ref": "$.factor_evidence_bridge.interactions"
     }
     assert packet["image_payloads_sent_to_nim"] is False
 
