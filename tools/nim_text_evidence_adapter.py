@@ -1015,14 +1015,19 @@ def compact_evidence_packet(packet: dict) -> dict:
 
 def compact_card_evidence_text() -> str:
     """Lossless view/DOM evidence projection for the focused card-density follow-up."""
-    packet = CURRENT_PACKET
+    packet = CURRENT_RAW_PACKET or CURRENT_PACKET
     evidence = {
         "candidate_id": packet.get("candidate_id"),
         "business_name": packet.get("business_name"),
         "views": packet.get("views") or {},
         "browser_dom_ground_truth": packet.get("browser_dom_ground_truth") or {},
     }
-    return json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))
+    deduplicated = _deduplicate_prompt_evidence(evidence)
+    return (
+        "LOSSLESS EVIDENCE REFERENCES: Resolve each {\"$evidence_ref\": \"JSON_PATH\"} "
+        "against this same evidence object. References preserve repeated evidence and array positions.\n"
+        + json.dumps(deduplicated, ensure_ascii=False, separators=(",", ":"))
+    )
 
 
 def _vision_content(prompt: str, state: dict, assets: dict) -> tuple[list[dict], list[str]]:
