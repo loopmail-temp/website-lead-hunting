@@ -20,10 +20,12 @@ def test_compact_packet_keeps_factor_evidence_bridge_as_top_level_prompt_evidenc
         "interaction_functional_audit": {"outcome_classification": bridge["interactions"]["outcome_classification"]},
         "derived_visual_signals": {"factor_evidence_bridge": bridge},
     })
-    assert packet["factor_evidence_bridge"] == bridge
-    assert packet["factor_evidence_bridge"]["hero_imagery"]["by_viewport"]["desktop"]["service_relevance_evidence"]["state"] == "service_context_alignment_detected"
-    assert packet["factor_evidence_bridge"]["image_quality"]["content_asset_evidence"][0]["review_eligible"] is True
-    assert packet["factor_evidence_bridge"]["interactions"]["outcome_classification"]["inconclusive_timeout_count"] == 3
+    from nim_text_evidence_adapter import resolve_evidence_references
+    restored = resolve_evidence_references(packet)
+    assert restored["factor_evidence_bridge"] == bridge
+    assert restored["factor_evidence_bridge"]["hero_imagery"]["by_viewport"]["desktop"]["service_relevance_evidence"]["state"] == "service_context_alignment_detected"
+    assert restored["factor_evidence_bridge"]["image_quality"]["content_asset_evidence"][0]["review_eligible"] is True
+    assert restored["factor_evidence_bridge"]["interactions"]["outcome_classification"]["inconclusive_timeout_count"] == 3
     interaction_ref = packet["interaction_functional_audit"]
     assert interaction_ref["$evidence_ref"].startswith("ev_")
     assert interaction_ref["$canonical_path"] == "$.factor_evidence_bridge.interactions"
@@ -56,9 +58,11 @@ def test_compaction_preserves_all_twelve_view_ids_with_bounded_ocr_payload():
     })
     assert tuple(packet["views"]) == view_ids
     assert packet["capture_view_inventory"] == list(view_ids)
-    assert all(view["ocr_text"] == "evidence " * 900 for view in packet["views"].values())
-    assert packet["views"]["desktop_top"]["regional_crops"][0]["ocr_text"] == "regional evidence " * 100
-    for name in view_ids[1:]:
+    from nim_text_evidence_adapter import resolve_evidence_references
+    restored = resolve_evidence_references(packet)
+    assert all(view["ocr_text"] == "evidence " * 900 for view in restored["views"].values())
+    assert restored["views"]["desktop_top"]["regional_crops"][0]["ocr_text"] == "regional evidence " * 100
+    for name in view_ids:
         reference = packet["views"][name]["regional_crops"]
         assert reference["$evidence_ref"].startswith("ev_")
         assert reference["$canonical_path"] == "$.views.desktop_top.regional_crops"
@@ -112,18 +116,21 @@ def test_compaction_bounds_nested_derived_signals_and_bridge_after_final_assembl
         "capture_view_inventory": list(views),
     })
 
-    assert len(packet["views"]) == 12
-    assert packet["capture_view_inventory"] == list(views)
-    assert len(packet["derived_visual_signals"]["image_region_metrics"]["regions"]) == 100
-    assert len(packet["factor_evidence_bridge"]["image_quality"]["content_asset_evidence"]) == 100
-    assert len(packet["browser_dom_ground_truth"]["desktop"]["text_blocks"]) == 80
-    assert len(packet["browser_dom_ground_truth"]["desktop"]["headings"]) == 40
-    headings_ref = packet["browser_dom_ground_truth"]["mobile"]["headings"]
-    assert headings_ref["$evidence_ref"].startswith("ev_")
-    assert headings_ref["$canonical_path"] == "$.browser_dom_ground_truth.desktop.headings"
-    assert headings_ref["$occurrence_path"] == "$.browser_dom_ground_truth.mobile.headings"
-    assert len(packet["views"]["view_0"]["ocr_words"]) == 160
-    assert packet["views"]["view_0"]["ocr_text"] == "page evidence " * 1000
+    from nim_text_evidence_adapter import resolve_evidence_references
+    restored = resolve_evidence_references(packet)
+    assert len(restored["views"]) == 12
+    assert restored["capture_view_inventory"] == list(views)
+    assert len(restored["derived_visual_signals"]["image_region_metrics"]["regions"]) == 100
+    assert len(restored["factor_evidence_bridge"]["image_quality"]["content_asset_evidence"]) == 100
+    assert len(restored["browser_dom_ground_truth"]["desktop"]["text_blocks"]) == 80
+    assert len(restored["browser_dom_ground_truth"]["desktop"]["headings"]) == 40
+    for viewport in ("desktop", "mobile"):
+        headings_ref = packet["browser_dom_ground_truth"][viewport]["headings"]
+        assert headings_ref["$evidence_ref"].startswith("ev_")
+        assert headings_ref["$canonical_path"] == "$.browser_dom_ground_truth.desktop.headings"
+        assert headings_ref["$occurrence_path"] == f"$.browser_dom_ground_truth.{viewport}.headings"
+    assert len(restored["views"]["view_0"]["ocr_words"]) == 160
+    assert restored["views"]["view_0"]["ocr_text"] == "page evidence " * 1000
 
 
 
@@ -148,9 +155,11 @@ def test_deduplication_references_exact_repeated_evidence_without_removing_occur
     compact = compact_evidence_packet(source)
 
     assert len(compact["views"]["desktop_top"]["controls"]) == 2
-    assert compact["views"]["desktop_top"]["controls"][0] == repeated
-    for occurrence_path in ("$.views.desktop_top.controls[1]", "$.views.mobile_top.controls[0]"):
-        reference = (compact["views"]["desktop_top"]["controls"][1]
+    for occurrence_path in ("$.views.desktop_top.controls[0]", "$.views.desktop_top.controls[1]",
+                            "$.views.mobile_top.controls[0]"):
+        reference = (compact["views"]["desktop_top"]["controls"][0]
+                     if occurrence_path.endswith("controls[0]")
+                     else compact["views"]["desktop_top"]["controls"][1]
                      if occurrence_path.endswith("controls[1]")
                      else compact["views"]["mobile_top"]["controls"][0])
         assert reference["$evidence_ref"].startswith("ev_")
@@ -178,11 +187,13 @@ def test_deduplication_preserves_all_twelve_view_keys_and_inventory():
 
     assert tuple(compact["views"]) == view_ids
     assert compact["capture_view_inventory"] == list(view_ids)
-    assert compact["views"]["desktop_top"]["capture"] == shared
-    capture_ref = compact["views"]["mobile_top"]["capture"]
-    assert capture_ref["$evidence_ref"].startswith("ev_")
-    assert capture_ref["$canonical_path"] == "$.views.desktop_top.capture"
-    assert capture_ref["$occurrence_path"] == "$.views.mobile_top.capture"
+    from nim_text_evidence_adapter import resolve_evidence_references
+    for name in view_ids:
+        capture_ref = compact["views"][name]["capture"]
+        assert capture_ref["$evidence_ref"].startswith("ev_")
+        assert capture_ref["$canonical_path"] == "$.views.desktop_top.capture"
+        assert capture_ref["$occurrence_path"] == f"$.views.{name}.capture"
+    assert resolve_evidence_references(compact)["views"]["desktop_top"]["capture"] == shared
     assert all(compact["views"][name]["ocr_text"] == f"unique evidence {name}"
                for name in view_ids)
 
