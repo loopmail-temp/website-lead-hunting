@@ -342,6 +342,39 @@ def validate_synthesis_result(result: dict, expected_cue_ids: list[str]) -> dict
     return validated
 
 
+def validate_batch_observations(result: dict, batch: dict, expected_cue_ids: list[str],
+                                max_observations: int = 16,
+                                max_observation_chars: int = 240) -> dict:
+    """Validate and compact one batch's bounded, source-grounded observations."""
+    if not isinstance(result, dict) or not isinstance(result.get("observations"), list):
+        raise ValueError("Batch analysis must return an observations array.")
+    observations = result["observations"]
+    if len(observations) > max_observations:
+        raise ValueError(f"Batch analysis exceeded the {max_observations}-observation output limit.")
+    allowed_ids = set(expected_cue_ids)
+    allowed_paths = {tuple(atom.get("path", [])) for atom in batch.get("atoms", [])}
+    compact = []
+    seen = set()
+    for item in observations:
+        if not isinstance(item, dict):
+            raise ValueError("Batch observation must be an object.")
+        cue_id = item.get("cue_id")
+        path = item.get("source_path")
+        note = item.get("observation")
+        if cue_id not in allowed_ids or not isinstance(path, list) or tuple(path) not in allowed_paths:
+            raise ValueError("Batch observation contains an unknown cue or source path.")
+        if not isinstance(note, str) or not note.strip():
+            raise ValueError("Batch observation is missing its factual observation.")
+        if len(note.strip()) > max_observation_chars:
+            raise ValueError(f"Batch observation exceeds {max_observation_chars} characters.")
+        identity = (cue_id, tuple(path))
+        if identity in seen:
+            continue
+        seen.add(identity)
+        compact.append({"cue_id": cue_id, "source_path": path, "observation": note.strip()})
+    return {"observations": compact}
+
+
 def run_multicall_pipeline(packet: dict, analyze_batch: Callable[[dict], dict],
                            synthesize: Callable[[dict], dict], expected_cue_ids: list[str],
                            max_tokens: int = 160_000, reserved_tokens: int = 24_000) -> dict:
