@@ -38,15 +38,16 @@ class EvidenceReductionTests(unittest.TestCase):
         packet["mobile_layout_geometry"]={"horizontal_overflow_px":0}
         packet["phase1_layout_diagnostics"]={"profiles":[{"profile":{"name":"mobile"},"touch_target_summary":{"below_44x44":2},"interactive_targets":[{"index":1,"box":{"y":20},"hitbox_at_least_44x44":False}],"overlap_samples":[],"landmarks":[{"tag":"NAV","text":"Menu","box":{}}]}]}
         packet["ocr_structural_checks"]={"mobile":{"accessibility_overlaps":[],"floating_accessibility_candidates":[],"bootstrap_dependency_evidence":False,"bootstrap_integrity_state":"not_applicable"}}
-        packet["derived_visual_signals"]["image_region_metrics"]={"region_count":1,"regions":[{"view":"mobile_top","cv":{"laplacian_variance_sharpness_proxy":100}}],"blur_assessment":{"state":"no"}}
+        packet["factor_evidence_bridge"]["image_quality"]={"content_asset_evidence":[{"asset_id":"a1","review_eligible":True}],"rendered_regions":[{"view":"mobile_top","cv":{"laplacian_variance_sharpness_proxy":100}}]}
         reduced,_=build_reduced_packet(packet)
         self.assertIn("design_freshness_evidence",reduced)
         self.assertIn("mobile_layout_geometry",reduced)
         self.assertIn("phase1_layout_diagnostics",reduced)
         self.assertEqual(reduced["phase1_layout_diagnostics"]["profiles"][0]["touch_target_summary"]["below_44x44"],2)
         self.assertIn("accessibility_overlaps",reduced["ocr_structural_checks"]["mobile"])
-        self.assertIn("derived_image_region_metrics",reduced)
-        self.assertEqual(reduced["derived_image_region_metrics"]["regions"][0]["cv"]["laplacian_variance_sharpness_proxy"],100)
+        self.assertIn("image_quality",reduced["factor_evidence"]["factor_evidence_bridge"])
+        self.assertEqual(reduced["factor_evidence"]["factor_evidence_bridge"]["image_quality"]["rendered_regions"][0]["cv"]["laplacian_variance_sharpness_proxy"],100)
+        self.assertNotIn("image_region_metrics",reduced["factor_evidence"]["derived_visual_signals"])
 
     def test_production_cue_inventory_is_complete_and_known_gaps_are_explicit(self):
         result=audit({}, {})
