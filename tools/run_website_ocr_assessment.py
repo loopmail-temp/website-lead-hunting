@@ -707,6 +707,10 @@ def main():
             valid=("Focused context:" in str(prompt) and "Cue definitions to answer:" in str(prompt))
             if not valid:
                 raise RuntimeError("NIM request blocked: focused request omitted its scoped evidence context.")
+        elif request_kind=="json_format_repair":
+            valid=("Repair the supplied NIM response into exactly one valid JSON object" in str(prompt))
+            if not valid:
+                raise RuntimeError("NIM request blocked: JSON repair request did not use the constrained repair template.")
         else:
             valid=bool(adapter.CURRENT_EVIDENCE_TEXT in str(prompt) and bridge_present)
             if not valid:
