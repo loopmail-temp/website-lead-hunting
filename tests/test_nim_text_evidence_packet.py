@@ -26,10 +26,8 @@ def test_compact_packet_keeps_factor_evidence_bridge_as_top_level_prompt_evidenc
     assert restored["factor_evidence_bridge"]["hero_imagery"]["by_viewport"]["desktop"]["service_relevance_evidence"]["state"] == "service_context_alignment_detected"
     assert restored["factor_evidence_bridge"]["image_quality"]["content_asset_evidence"][0]["review_eligible"] is True
     assert restored["factor_evidence_bridge"]["interactions"]["outcome_classification"]["inconclusive_timeout_count"] == 3
-    interaction_ref = packet["interaction_functional_audit"]
-    assert interaction_ref["$evidence_ref"].startswith("ev_")
-    assert interaction_ref["$canonical_path"] == "$.factor_evidence_bridge.interactions"
-    assert interaction_ref["$occurrence_path"] == "$.interaction_functional_audit"
+    # This small wrapper is not profitable to reference on its own.
+    assert restored["interaction_functional_audit"]["outcome_classification"] == bridge["interactions"]["outcome_classification"]
     assert packet["image_payloads_sent_to_nim"] is False
 
 
@@ -141,6 +139,10 @@ def test_deduplication_references_exact_repeated_evidence_without_removing_occur
         "label": "same measured navigation control",
         "bounds": {"x": 12, "y": 24, "width": 300, "height": 48},
         "measurements": {"font_size": 16, "touch_target": 48, "visible": True},
+        "independent_observations": [
+            {"source": "viewport", "detail": "measured navigation geometry " * 8}
+            for _ in range(6)
+        ],
     }
     source = {
         "views": {
