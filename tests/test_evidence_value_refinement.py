@@ -1,4 +1,6 @@
-import unittest
+import sys, unittest
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT/"tools"))
 from evidence_value_refinement import build_value_refinement
 
 class ValueRefinementTests(unittest.TestCase):
