@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   offline-tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       # Deliberately empty: this suite must never be able to call NVIDIA NIM.
       NVIDIA_NIM_API_KEY: ""
