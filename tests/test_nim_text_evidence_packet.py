@@ -114,7 +114,10 @@ def test_compaction_bounds_nested_derived_signals_and_bridge_after_final_assembl
     assert len(packet["derived_visual_signals"]["image_region_metrics"]["regions"]) == 100
     assert len(packet["factor_evidence_bridge"]["image_quality"]["content_asset_evidence"]) == 100
     assert len(packet["browser_dom_ground_truth"]["desktop"]["text_blocks"]) == 80
-    assert len(packet["browser_dom_ground_truth"]["mobile"]["headings"]) == 40
+    assert len(packet["browser_dom_ground_truth"]["desktop"]["headings"]) == 40
+    assert packet["browser_dom_ground_truth"]["mobile"]["headings"] == {
+        "$evidence_ref": "$.browser_dom_ground_truth.desktop.headings"
+    }
     assert len(packet["views"]["view_0"]["ocr_words"]) == 160
     assert packet["views"]["view_0"]["ocr_text"] == "page evidence " * 1000
 
