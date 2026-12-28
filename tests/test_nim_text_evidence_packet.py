@@ -359,7 +359,7 @@ def test_nim_prompt_projection_preserves_structured_ocr_rubric_suffix():
     words = [{"text": "Header"}, {"text": "Services"}]
     source = {"views": {"desktop_top": {
         "ocr_words": words,
-        "ocr_text": 'Header Services\\nSTRUCTURED OCR RUBRIC CHECKS: {"desktop":{"viewport":{"width":1440}}}',
+        "ocr_text": 'Header Services\nSTRUCTURED OCR RUBRIC CHECKS: {"desktop":{"viewport":{"width":1440}}}',
     }}}
     projected = build_nim_prompt_packet(source)
     view = projected["views"]["desktop_top"]
