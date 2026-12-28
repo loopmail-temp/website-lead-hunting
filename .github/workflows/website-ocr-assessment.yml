@@ -60,7 +60,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends tesseract-ocr
           python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
-          python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract opencv-python-headless numpy transformers==5.4.0 pytest==8.3.5
+          python -m pip install --disable-pip-version-check playwright==1.58.0 pillow==12.3.0 pytesseract opencv-python-headless numpy transformers==5.4.0 jinja2 pytest==8.3.5
       - name: Compile and test reusable assessment
         env:
           PYTHONPATH: ${{ github.workspace }}/tools
