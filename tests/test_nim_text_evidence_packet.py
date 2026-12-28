@@ -253,3 +253,100 @@ def test_evidence_batch_truncation_still_fails_closed_without_repair():
 
     complete = {"choices": [{"finish_reason": "stop"}], "usage": {"completion_tokens": 120}}
     assert _raise_if_evidence_batch_truncated(complete, '{"observations":[]}', batch) is None
+
+
+def test_nim_prompt_projection_omits_only_verified_diagnostics_and_derived_ocr_text():
+    import copy
+    import hashlib
+    import json
+    import pytest
+    from nim_text_evidence_adapter import build_nim_prompt_packet
+
+    view_ids = (
+        "desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
+        "mobile_top", "mobile_mid", "mobile_lower", "mobile_bottom",
+        "desktop_scroll_sequence", "mobile_scroll_sequence",
+        "desktop_bottom_text_detail", "mobile_bottom_text_detail",
+    )
+    views = {}
+    for view_id in view_ids:
+        crop_words = [{"text": "Header", "confidence": 92}, {"text": "Services", "confidence": 88}]
+        views[view_id] = {
+            "ocr_text": "Primary words",
+            "ocr_words": [{"text": "Primary"}, {"text": "words"}],
+            "regional_ocr_text": "Header Services",
+            "regional_crops": [{
+                "crop_id": "header_navigation",
+                "ocr_text": "Header Services",
+                "ocr_words": crop_words,
+                "bounds_px": [0, 0, 1440, 500],
+            }],
+            "dimensions_px": [1440, 4000],
+        }
+    source = {
+        "views": views,
+        "capture_view_inventory": list(view_ids),
+        "browser_dom_ground_truth": {"desktop": {"headings": [{"text": "Services"}]}},
+        "navigation_quality_evidence": {"nested_depth": 2, "labels": ["Services"]},
+        "phase1_layout_diagnostics": {
+            "diagnostic_only": True,
+            "scoring_eligibility": "diagnostic_only",
+            "profiles": [{"measurement_status": "observed", "overflow_px": 0}],
+        },
+    }
+    original = copy.deepcopy(source)
+    expected_source_hash = hashlib.sha256(
+        json.dumps(source, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+    projected = build_nim_prompt_packet(source)
+
+    assert source == original  # projection never mutates the audit packet
+    assert "phase1_layout_diagnostics" not in projected
+    assert projected["$prompt_projection"]["source_packet_sha256"] == expected_source_hash
+    assert projected["$prompt_projection"]["excluded_diagnostic_fields"][0]["path"] == [
+        "phase1_layout_diagnostics"
+    ]
+    assert projected["$prompt_projection"]["original_evidence_retained_in_audit_artifact"] is True
+    assert tuple(projected["views"]) == view_ids
+    assert projected["capture_view_inventory"] == list(view_ids)
+    assert projected["browser_dom_ground_truth"] == source["browser_dom_ground_truth"]
+    assert projected["navigation_quality_evidence"] == source["navigation_quality_evidence"]
+    for view_id in view_ids:
+        view = projected["views"][view_id]
+        assert "ocr_text" not in view
+        assert "regional_ocr_text" not in view
+        assert view["ocr_words"] == source["views"][view_id]["ocr_words"]
+        crop = view["regional_crops"][0]
+        assert "ocr_text" not in crop
+        assert crop["ocr_words"] == source["views"][view_id]["regional_crops"][0]["ocr_words"]
+
+
+def test_nim_prompt_projection_fails_closed_on_unverified_or_changed_derived_text():
+    import pytest
+    from nim_text_evidence_adapter import build_nim_prompt_packet
+
+    with pytest.raises(ValueError, match="explicit diagnostic_only"):
+        build_nim_prompt_packet({
+            "phase1_layout_diagnostics": {"status": "observed", "profiles": []}
+        })
+
+    with pytest.raises(ValueError, match="does not match retained OCR words"):
+        build_nim_prompt_packet({
+            "views": {"desktop_top": {
+                "ocr_text": "not the retained words",
+                "ocr_words": [{"text": "different"}],
+            }}
+        })
+
+
+def test_nim_evidence_partition_reserves_full_completion_allowance():
+    from nim_text_evidence_adapter import (
+        EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS,
+        _evidence_batch_input_budget,
+    )
+
+    assert EVIDENCE_BATCH_COMPLETION_TOKENS == 64_000
+    assert _evidence_batch_input_budget() == 67_745
+    assert EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 30_000
+    assert _evidence_batch_input_budget() - EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 37_745
