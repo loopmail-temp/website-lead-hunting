@@ -1546,7 +1546,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         from nim_token_aware_pipeline import (
             estimate_tokens, run_multicall_pipeline,
         )
-        all_ids = [cue_id for group in review.CUE_QUESTIONS.values() for cue_id, _ in group]
+        all_ids = list(dict.fromkeys(cue_id for group in review.CUE_QUESTIONS.values() for cue_id, _ in group))
         questions = {
             group: [{"id": cue_id, "question": question} for cue_id, question in entries]
             for group, entries in review.CUE_QUESTIONS.items()
