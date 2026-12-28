@@ -1,4 +1,6 @@
-# Cue-by-cue evidence sufficiency audit — Creative Stone and Woodwork
+# Structural cue-path audit — superseded by value-level review
+
+> This earlier document reports field/path presence only. It is not a cue-sufficiency verdict. See [the value-level review](creative-stone-run134-value-review.md) for the authoritative 58-cue disposition.
 
 ## Scope and guardrails
 
@@ -17,9 +19,9 @@ No NIM requests, score generation, evaluator execution, or new assessment replic
 |---|---:|
 | Full captured evidence artifact JSON | 11,776,801 |
 | Losslessly deduplicated packet | 4,172,208 |
-| Revised factor-oriented packet | **841,700** |
+| Revised factor-oriented packet | **842,429** |
 
-The revised packet is **79.83% smaller** than the deduplicated packet and **92.85% smaller** than the full artifact JSON. It is slightly larger than the first 761 KB projection because it restores small, cue-critical evidence summaries that the first projection discarded.
+The revised packet is **79.81% smaller** than the deduplicated packet and **92.85% smaller** than the full artifact JSON. It is slightly larger than the first 761 KB projection because it restores small, cue-critical evidence summaries that the first projection discarded.
 
 ## Audit outcome
 
@@ -167,4 +169,4 @@ The revised packet is **79.83% smaller** than the deduplicated packet and **92.8
 
 The first 761 KB projection was too aggressive. The revised 842 KB packet restores the measurements needed by the production cue inventory while remaining about 80% smaller than the losslessly deduplicated packet.
 
-The reduced packet now has structural source coverage for 53 cues. Five cues are explicitly unassessable rather than silently treated as NO. This is the appropriate stopping point for the offline sufficiency stage; a controlled paired assessment is a separate future decision and has not been authorized or started.
+The structural path check found mapped source paths for 53 cues and five known gaps. Subsequent value-level review found that path presence overstated decision readiness: the authoritative disposition is 14 supported, 25 partial, 18 explicitly unassessable, and one not applicable. This is the appropriate stopping point for the offline sufficiency stage; a controlled paired assessment is a separate future decision and has not been authorized or started.
