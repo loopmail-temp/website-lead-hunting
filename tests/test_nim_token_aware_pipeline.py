@@ -171,3 +171,5 @@ if __name__ == "__main__":
     unittest.main()
 
 # Runtime integration checkpoint: all tests remain offline and must never trigger NIM.
+
+# Rebuilt runtime source checkpoint; CI compile is required before any NIM call.
