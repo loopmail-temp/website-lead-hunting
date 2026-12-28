@@ -1738,6 +1738,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         # The configured ceiling is the total request budget: prompt plus the full
         # 64k completion allowance. Reserve fixed prompt/system/template overhead
         # separately so partitioning cannot fill the completion budget with input.
+        max_request_tokens = EVIDENCE_BATCH_MAX_PROMPT_TOKENS
         max_prompt_tokens = _evidence_batch_input_budget()
         reserved_prompt_tokens = EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS
 
@@ -1777,10 +1778,10 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 + batch_json
             )
             estimated = _estimate_evidence_batch_prompt_tokens(prompt, estimate_tokens)
-            if estimated > max_prompt_tokens:
+            if estimated > max_request_tokens:
                 raise ValueError(
                     f"Evidence batch {batch['batch_index']} prompt preflight exceeded "
-                    f"the {max_prompt_tokens}-token safety budget ({estimated})."
+                    f"the {max_request_tokens}-token total request budget ({estimated})."
                 )
             print(json.dumps({
                 "event": "nim_evidence_batch_started",
@@ -1855,7 +1856,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             estimated = estimate_tokens(prompt) + 8192
             if estimated > max_prompt_tokens:
                 raise ValueError(
-                    f"Final synthesis prompt preflight exceeded the {max_prompt_tokens}-token "
+                    f"Final synthesis prompt preflight exceeded the {max_request_tokens}-token total request budget "
                     f"safety budget ({estimated}); no evidence will be truncated."
                 )
             payload, response_text = _post_text(
