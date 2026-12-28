@@ -348,5 +348,6 @@ def test_nim_evidence_partition_reserves_full_completion_allowance():
 
     assert EVIDENCE_BATCH_COMPLETION_TOKENS == 64_000
     assert _evidence_batch_input_budget() == 67_745
+    assert _evidence_batch_input_budget() + EVIDENCE_BATCH_COMPLETION_TOKENS == 131_745
     assert EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 30_000
     assert _evidence_batch_input_budget() - EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 37_745
