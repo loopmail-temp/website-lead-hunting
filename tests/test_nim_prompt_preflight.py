@@ -51,6 +51,16 @@ class ExactPromptPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "omitted system/user message content"):
             count_chat_template_tokens(IncompleteTemplateTokenizer(), messages)
 
+    def test_batch_encoding_counts_input_ids_not_wrapper_fields(self):
+        class BatchEncodingTokenizer(FakeTokenizer):
+            def apply_chat_template(self, messages, **kwargs):
+                if kwargs.get("tokenize") is False:
+                    return "<|im_start|>system\\n" + messages[0]["content"] + "<|im_end|>\\n<|im_start|>user\\n" + messages[1]["content"] + "<|im_end|>\\n<|im_start|>assistant\\n<think></think>"
+                return {"input_ids": [[11, 12, 13, 14, 15]]}
+        messages = [{"role": "system", "content": "SYSTEM"},
+                    {"role": "user", "content": "USER"}]
+        self.assertEqual(count_chat_template_tokens(BatchEncodingTokenizer(), messages), 5)
+
     def test_chat_template_count_includes_system_user_and_template_tokens(self):
         tokenizer = FakeTokenizer(fixed_tokens=17)
         messages = [{"role": "system", "content": "SYS"},
