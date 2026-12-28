@@ -14,8 +14,8 @@ This review inspects Run #134's actual evidence-full.json and a locally rebuilt 
 | Disposition | Cues | Meaning |
 |---|---:|---|
 | Supported by values | 13 | Narrow, scoped finding (including scoped negative findings). |
-| Partial | 26 | Evidence exists, but semantics, calibration, or provenance do not justify a definitive cue finding. |
-| Explicitly unassessable | 18 | Required evidence is absent, ambiguous, or not captured. |
+| Partial | 27 | Evidence exists, but semantics, calibration, or provenance do not justify a definitive cue finding. |
+| Explicitly unassessable | 17 | Required evidence is absent, ambiguous, or not captured. |
 | Not applicable | 1 | Dependency tested by this cue was not present. |
 | **Total** | **58** | Every production cue dispositioned. |
 
@@ -87,7 +87,7 @@ This review inspects Run #134's actual evidence-full.json and a locally rebuilt 
 | image_text_obstruction | Partial | Desktop hero has overlaid headline/CTA; mobile has logo branding. No measured obstruction or blocked subject area. |
 | hero_business_relevance_mismatch | Supported — scoped negative | Captions identify pool, stone patio and outdoor living; service-context alignment detected for outdoor/stone. Lexical alignment is not a semantic classifier. |
 | hero_composition_fragmented | Unassessable | Desktop panel caption state is panel_subject_cues_overlap; mobile panel comparison insufficient. Caption variation is not proof of fragmentation. |
-| hero_embedded_text_dominant | Unassessable | OCR word-box area 16.1% desktop, 4.45% mobile. Desktop OCR includes live headline/CTA; OCR alone cannot distinguish HTML overlay from text baked into the image. |
+| hero_embedded_text_dominant | Partial | Saved hero crops show large headline text baked into the desktop background image and the logo baked into both desktop/mobile imagery. Desktop OCR word-box area is 16.1%, mobile 4.45%. The CTA is a separate live DOM link intersecting the desktop hero. Text presence is established, but the rubric's dominance threshold is not calibrated. |
 
 ### Page flow
 
@@ -170,6 +170,11 @@ The offline refinement pass now produces a structured value-level evidence secti
 
 ### Rerun disposition
 
-The rerun does not inflate cue readiness based on better labels. **13 supported narrowly, 26 partial, 18 unassessable, and one not applicable** remain the conservative disposition for this historical capture. In particular, footer contrast was downgraded from narrow support to partial because its old background provenance is insufficient. Header collision remains unassessable for the historical run. New capture-side fields improve future evidence, but do not retroactively manufacture missing provenance for Run #134.
+The rerun does not inflate cue readiness based on better labels. **13 supported narrowly, 27 partial, 17 unassessable, and one not applicable** remain the conservative disposition for this historical capture. In particular, footer contrast was downgraded from narrow support to partial because its old background provenance is insufficient. Header collision remains unassessable for the historical run. New capture-side fields improve future evidence, but do not retroactively manufacture missing provenance for Run #134.
 
 No new website capture, expanded-menu interaction, NIM request, scoring, or replicate was run. This is an offline re-projection of the existing 12-view capture.
+
+
+### Hero text provenance correction
+
+The saved desktop and mobile hero crops were inspected directly. The desktop background image itself contains the large “WE STRIVE…” slogan; the mobile image contains the logo lettering. The desktop CTA is a separate live DOM link whose bounds intersect the hero region. The DOM page H1 is below the hero, not the source of the large hero slogan. This resolves the earlier ambiguity: do not describe the slogan as a live HTML overlay. The OCR/DOM cross-check now keeps image-crop OCR and intersecting DOM text separate. Text presence is established, but “dominant” remains partial because no calibrated text-area threshold exists.
