@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile assessment runtime without network access
-        run: python -m py_compile tools/nim_token_aware_pipeline.py tools/nim_text_evidence_adapter.py tools/run_website_ocr_assessment.py tools/evidence_reduction_experiment.py tools/evidence_value_refinement.py tools/evidence_cue_sufficiency_audit.py
+        run: python -m py_compile tools/nim_token_aware_pipeline.py tools/nim_text_evidence_adapter.py tools/run_website_ocr_assessment.py tools/evidence_reduction_experiment.py tools/evidence_value_refinement.py tools/phase1_capture_diagnostics.py tools/evidence_cue_sufficiency_audit.py
       - name: Run offline partition, reconstruction, and synthesis tests
         run: python -m unittest discover -s tests -p "test_nim_token_aware_pipeline.py" -v
       - name: Run offline factor-oriented evidence reduction tests
