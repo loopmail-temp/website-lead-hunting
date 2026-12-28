@@ -13,6 +13,8 @@ jobs:
   offline-tests:
     runs-on: ubuntu-24.04
     env:
+      # Make repository packages importable during pytest collection.
+      PYTHONPATH: ${{ github.workspace }}
       # Deliberately empty: this suite must never be able to call NVIDIA NIM.
       NVIDIA_NIM_API_KEY: ""
     steps:
