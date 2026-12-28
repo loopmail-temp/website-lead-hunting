@@ -1530,7 +1530,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     global CURRENT_PACKET, CURRENT_RAW_PACKET, CURRENT_EVIDENCE_TEXT, CURRENT_AUDIT, CURRENT_API_KEY, ORIGINAL_EVALUATE
     raw_packet_chars = len(json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
     CURRENT_RAW_PACKET = packet
-    CURRENT_PACKET = compact_evidence_packet(packet)
+    from nim_token_aware_pipeline import normalize_json_packet
+    CURRENT_PACKET = normalize_json_packet(compact_evidence_packet(packet))
     CURRENT_EVIDENCE_TEXT = json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
     CURRENT_AUDIT = audit
     CURRENT_API_KEY = api_key
