@@ -67,3 +67,10 @@ def test_rejects_duplicate_top_level_keys_during_truncation_recovery():
     raw = '{"answers":{"a":"yes"},"answers":{"a":"no"}'
     result = sanitize_json_response(raw, accepts_object)
     assert result["status"] == "failed"
+
+ 
+def test_truncated_observation_array_is_not_recovered_as_complete():
+    raw = '{"observations":[{"cue_id":"hero_presence","source_path":["views","desktop_top"],"observation":"visible"}'
+    result = sanitize_json_response(raw, lambda value: isinstance(value.get("observations"), list))
+    assert result["status"] == "failed"
+    assert result["method"] == "requires_model_repair"
