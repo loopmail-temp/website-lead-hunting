@@ -351,3 +351,19 @@ def test_nim_evidence_partition_reserves_full_completion_allowance():
     assert _evidence_batch_input_budget() + EVIDENCE_BATCH_COMPLETION_TOKENS == 131_745
     assert EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 30_000
     assert _evidence_batch_input_budget() - EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 37_745
+
+
+def test_nim_prompt_projection_preserves_structured_ocr_rubric_suffix():
+    from nim_text_evidence_adapter import build_nim_prompt_packet
+
+    words = [{"text": "Header"}, {"text": "Services"}]
+    source = {"views": {"desktop_top": {
+        "ocr_words": words,
+        "ocr_text": 'Header Services\\nSTRUCTURED OCR RUBRIC CHECKS: {"desktop":{"viewport":{"width":1440}}}',
+    }}}
+    projected = build_nim_prompt_packet(source)
+    view = projected["views"]["desktop_top"]
+    assert "ocr_text" not in view
+    assert view["ocr_words"] == words
+    assert view["structured_ocr_rubric_checks"] == {"desktop": {"viewport": {"width": 1440}}}
+
