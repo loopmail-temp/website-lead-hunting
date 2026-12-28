@@ -978,8 +978,12 @@ def _deduplicate_prompt_evidence(value, path="$", seen=None):
         seen = {}
     if isinstance(value, (dict, list)):
         is_named_view_record = path.startswith("$.views.") and path.count(".") == 2
+        is_named_dom_record = path.startswith("$.browser_dom_ground_truth.") and path.count(".") == 2
+        is_named_device_record = (
+            path in {"$.capture_metadata.desktop", "$.capture_metadata.mobile"}
+        )
         serialized = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if not is_named_view_record and len(serialized) >= 64:
+        if not (is_named_view_record or is_named_dom_record or is_named_device_record) and len(serialized) >= 64:
             digest = __import__("hashlib").sha256(serialized.encode("utf-8")).hexdigest()
             canonical_path = seen.get(digest)
             if canonical_path is not None:
