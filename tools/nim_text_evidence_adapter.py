@@ -934,7 +934,8 @@ def reconcile_design_freshness_consistency(cue_answers: dict, justification: str
                                            design_ids: list[str]) -> dict:
     """Flag contradictory dated-cue and narrative claims without choosing a side."""
     model_reconciliation = model_reconciliation if isinstance(model_reconciliation, dict) else {}
-    dated_positive = [cue_id for cue_id in design_ids if cue_answers.get(cue_id) == "yes"\n                       and (cue_id.startswith(("dated_", "legacy_", "overall_visual_age"))\n                            or "multiple_areas_dated" in cue_id)]
+    dated_positive = [cue_id for cue_id in design_ids if cue_answers.get(cue_id) == "yes"
+                       and (cue_id.startswith(("dated_", "legacy_", "overall_visual_age"))\n                            or "multiple_areas_dated" in cue_id)]
     narrative = str(justification or "")
     says_no_dated = bool(re.search(
         r"\b(no dated (?:design|visual|style|pattern)|dated design is not established|no evidence of a dated|not dated)\\b",
