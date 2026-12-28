@@ -80,4 +80,5 @@ class ExactPromptPreflightTests(unittest.TestCase):
         self.assertEqual(result["status"], "passed")
 
 
-if __(!)
+if __name__ == "__main__":
+    unittest.main()
