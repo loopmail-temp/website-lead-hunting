@@ -24,7 +24,7 @@ on:
       ScanInitPass:
         description: "Include candidates whose initial technical assessment was Pass when selecting automatically"
         required: true
-        default: true
+        default: false
         type: boolean
       SkipNimOnHigh:
         description: "Skip NVIDIA NIM only when all three ChatGPT replicates are valid and High"
@@ -145,7 +145,7 @@ permissions:
 
 # Serialize writers on this workflow branch's matching private results branch.
 concurrency:
-  group: ${{ inputs.duckai_only && format('human-high-calibration-{0}-{1}', github.repository, github.ref) || startsWith(inputs.review_run_key, 'human-high-calibration-') && format('human-high-calibration-{0}-{1}', github.repository, github.ref) || format('website-lead-hunt-private-operations-{0}-{1}', github.repository, github.ref) }}
+  group: ${{ inputs.duckai_only && format('human-high-calibration-{0}-{1}', github.repository, github.ref) || startsWith(inputs.review_run_key, 'human-high-calibration-') && format('human-high-calibration-{0}-{1}', github.repository, github.ref) || format('website-lead-hunt-private-operations-{0}', github.repository) }}
   queue: max
   cancel-in-progress: false
 
@@ -1079,6 +1079,11 @@ jobs:
             for session_attempt in 1 2 3; do
               SESSION_DIR="$ATTEMPT_DIR/sessions/$session_attempt"
               mkdir -p "$SESSION_DIR"
+              PROFILE_BASE="tmp/chatgpt-visual-review-profile-$REVIEW_CANDIDATE_ID-$replicate"
+              PROFILE_DIR="$PROFILE_BASE"
+              if [[ "$session_attempt" -gt 1 ]]; then
+                PROFILE_DIR="${PROFILE_BASE}-retry-${session_attempt}"
+              fi
               review_rc=0
               xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
               python tools/chatgpt_file_playwright_anonymous_ci.py \
@@ -1090,7 +1095,7 @@ jobs:
                 --error-screenshot "$SESSION_DIR/chatgpt-error.png" \
                 --network-log \
                 --network-log-file "$SESSION_DIR/chatgpt-network.log" \
-                --user-data-dir "tmp/chatgpt-visual-review-profile-$REVIEW_CANDIDATE_ID-${replicate}-${session_attempt}" \
+                --user-data-dir "$PROFILE_DIR" \
                 --allow-retry \
                 --refresh-before-retry \
                 --wait-seconds 70 \

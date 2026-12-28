@@ -631,11 +631,13 @@ def build_effective_replicates(review_dir: Path, candidate_id: str, result: dict
                                    fallback_minimum_reason),
             "replicate": slot,
         }
-        fallback_map.append({
+        fallback_entry = {
             "slot": slot, "provider": "NIM", "nim_replicate": item.get("replicate"),
-            "minimum_score": fallback_minimum_score,
-            "minimum_score_reason": fallback_minimum_reason,
-        })
+        }
+        if fallback_minimum_score is not None:
+            fallback_entry["minimum_score"] = fallback_minimum_score
+            fallback_entry["minimum_score_reason"] = fallback_minimum_reason
+        fallback_map.append(fallback_entry)
 
     attempt_root = review_dir / "effective-replicates"
     for slot in range(1, 4):

@@ -47,7 +47,7 @@ def has_valid_visual_score(row: dict) -> bool:
 
 
 def select_eligible_candidates(run_dir: Path, limit: int = MAX_CANDIDATES,
-                               scan_init_pass: bool = True) -> tuple[list[str], int]:
+                               scan_init_pass: bool = False) -> tuple[list[str], int]:
     ledger_path = run_dir / "CANDIDATE_LEDGER.jsonl"
     if not ledger_path.is_file():
         raise ValueError(f"Candidate ledger not found: {ledger_path}")
@@ -118,7 +118,7 @@ def main() -> int:
     parser.add_argument("--retry-round", type=int, default=0)
     parser.add_argument("--retry-request-id", default="")
     parser.add_argument("--source-run-id", default="")
-    parser.add_argument("--scan-init-pass", action=argparse.BooleanOptionalAction, default=True,
+    parser.add_argument("--scan-init-pass", action=argparse.BooleanOptionalAction, default=False,
                         help="Include candidates whose initial technical assessment was Pass")
     parser.add_argument("--refresh-screenshots", action="store_true",
                         help="Recapture screenshots for an explicitly selected manual review")

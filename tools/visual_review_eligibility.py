@@ -11,7 +11,7 @@ def hero_media_review_trigger(row: dict) -> bool:
     return isinstance(hero, dict) and hero.get("status") in {"absent", "uncertain"}
 
 
-def is_visual_review_eligible(row: dict, scan_init_pass: bool = True) -> bool:
+def is_visual_review_eligible(row: dict, scan_init_pass: bool = False) -> bool:
     """Include High/Medium candidates, optionally initial Pass, and unclear hero media."""
     priority = row.get("automated_priority")
     return (priority in {"high", "medium"}
