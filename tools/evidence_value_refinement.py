@@ -120,14 +120,17 @@ def _hero_text(source):
         hero=(bridge.get("by_viewport") or {}).get(vp) or {}
         box=hero.get("rendered_box_px") or {}
         x,y,w,h=(float(box.get(k,0)) for k in ("x","y","width","height"))
-        candidates=[]
+        candidates=[]; seen=set()
         snap=dom.get(vp) or {}
         for group in ("headings","text_blocks","links"):
             for item in snap.get(group) or []:
                 b=item.get("box") or {}
                 bx,by,bw,bh=(float(b.get(k,0)) for k in ("x","y","width","height"))
                 if bw>0 and bh>0 and bx<x+w and by<y+h and bx+bw>x and by+bh>y:
-                    candidates.append({"source":group,"tag":item.get("tag"),"text":str(item.get("text") or "")[:140],"box":b})
+                    key=(str(item.get("tag")),str(item.get("text") or ""),bx,by,bw,bh)
+                    if key not in seen:
+                        seen.add(key)
+                        candidates.append({"source":group,"tag":item.get("tag"),"text":str(item.get("text") or "")[:140],"box":b})
         out[vp]={"hero_box":box,"hero_ocr_status":hero.get("ocr_status"),
             "hero_ocr_word_box_area_percent":hero.get("ocr_word_box_area_percent"),
             "hero_ocr_text":str(hero.get("ocr_text") or "")[:1000],
