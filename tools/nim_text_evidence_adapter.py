@@ -23,6 +23,34 @@ API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 # Text-only NIM receives OCR/CV records for the exact twelve-view protocol.
 # Screenshot bytes remain local to the capture runner.
 TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+# NVIDIA documents a 131,072-token hosted completion ceiling for this model.
+# Keep evidence extraction well below that provider maximum.
+EVIDENCE_BATCH_COMPLETION_TOKENS = 64_000
+
+
+def _estimate_evidence_batch_prompt_tokens(prompt, estimate_tokens_fn):
+    """Include the full requested completion allowance in prompt preflight."""
+    return estimate_tokens_fn(prompt) + EVIDENCE_BATCH_COMPLETION_TOKENS
+
+
+def _raise_if_evidence_batch_truncated(payload, response_text, batch):
+    """Reject capped evidence output before parsing; never attempt model repair."""
+    finish_reason = ((payload.get("choices") or [{}])[0].get("finish_reason"))
+    if finish_reason == "length":
+        print(json.dumps({
+            "event": "nim_evidence_batch_truncated",
+            "batch_index": batch["batch_index"],
+            "batch_count": batch["batch_count"],
+            "response_chars": len(response_text),
+            "completion_tokens": (payload.get("usage") or {}).get("completion_tokens"),
+            "finish_reason": finish_reason,
+            "completion_token_limit": EVIDENCE_BATCH_COMPLETION_TOKENS,
+        }), flush=True)
+        raise ValueError(
+            f"NIM evidence batch {batch['batch_index']} response was truncated "
+            "at the completion limit."
+        )
+
 NIM_VIEW_ORDER = ("desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
                   "mobile_top", "mobile_mid", "mobile_lower", "mobile_bottom",
                   "desktop_scroll_sequence", "mobile_scroll_sequence",
@@ -1623,7 +1651,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 + "\nBounded evidence batch (all source values assigned to this batch):\n"
                 + batch_json
             )
-            estimated = estimate_tokens(prompt) + 2048
+            estimated = _estimate_evidence_batch_prompt_tokens(prompt, estimate_tokens)
             if estimated > max_prompt_tokens:
                 raise ValueError(
                     f"Evidence batch {batch['batch_index']} prompt preflight exceeded "
@@ -1639,21 +1667,13 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 "estimated_prompt_tokens": estimated,
                 "max_observations": 16,
                 "max_observation_chars": 240,
+                "completion_token_limit": EVIDENCE_BATCH_COMPLETION_TOKENS,
             }), flush=True)
             payload, response_text = _post_text(
-                api_key, prompt, 2048, request_kind="evidence_batch_analysis"
+                api_key, prompt, EVIDENCE_BATCH_COMPLETION_TOKENS,
+                request_kind="evidence_batch_analysis"
             )
-            finish_reason = ((payload.get("choices") or [{}])[0].get("finish_reason"))
-            if finish_reason == "length":
-                print(json.dumps({
-                    "event": "nim_evidence_batch_truncated",
-                    "batch_index": batch["batch_index"],
-                    "batch_count": batch["batch_count"],
-                    "response_chars": len(response_text),
-                    "completion_tokens": (payload.get("usage") or {}).get("completion_tokens"),
-                    "finish_reason": finish_reason,
-                }), flush=True)
-                raise ValueError(f"NIM evidence batch {batch['batch_index']} response was truncated at the completion limit.")
+            _raise_if_evidence_batch_truncated(payload, response_text, batch)
             parsed_batch = _parse_json(
                 response_text, lambda obj: isinstance(obj.get("observations"), list)
             )
