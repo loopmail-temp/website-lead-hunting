@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline cue-by-cue evidence sufficiency audit for full vs reduced packets."""
+"""Structural cue-path inventory only. Not a semantic or value-level sufficiency verdict."""
 from __future__ import annotations
 import argparse, json
 from pathlib import Path
@@ -121,7 +121,7 @@ def audit(full,reduced):
             if cue in KNOWN_UNASSESSABLE: status="unassessable_in_both"; reason=KNOWN_UNASSESSABLE[cue]
             elif full_missing: status="source_packet_insufficient"; reason="Full packet lacks: "+", ".join(full_missing)
             elif reduced_missing: status="lost_in_reduction"; reason="Reduced packet lacks: "+", ".join(reduced_missing)
-            else: status="retained_structural_coverage"; reason="Mapped cue-specific source paths exist in both packets; values and provenance still require semantic review."
+            else: status="structural_paths_present_only"; reason="Mapped cue-specific paths exist in both packets. This is not evidence sufficiency or decision readiness; consult the artifact-specific value-level review."
             rows.append({"cue_id":cue,"factor":factor,"group":group,"status":status,
                          "full_packet_paths":full_paths,"reduced_packet_paths":reduced_paths,"assessment_note":reason})
     counts={}
@@ -133,7 +133,7 @@ def audit(full,reduced):
        "reduced_packet_paths":["factor_evidence.factor_evidence_bridge.interactions.outcome_classification","factor_evidence.factor_evidence_bridge.interactions.viewports"],
        "status":"retained_structural_coverage",
        "note":"Interaction factor is separate from CUE_QUESTIONS. Preserve verified success, verified failure, inconclusive timeout, and untested-control boundaries."}},
-      "method_limit":"Path presence is a structural check, not semantic proof. Known unassessable cues are explicitly withheld from YES/NO inference."}
+      "method_limit":"Path presence is a structural check only. It does not verify measurement values, named areas, viewport provenance, calibration, semantic relevance, or decision readiness. Consult the artifact-specific value-level review before treating any cue as assessable."}
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("--full",required=True,type=Path);p.add_argument("--reduced",required=True,type=Path);p.add_argument("--output",required=True,type=Path);a=p.parse_args()
