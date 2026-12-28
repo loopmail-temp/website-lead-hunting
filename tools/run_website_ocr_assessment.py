@@ -675,9 +675,9 @@ def main():
         # then exercise the same lossless partition/reconstruction guard offline.
         # This branch exits before any NIM transport can be invoked.
         from nim_token_aware_pipeline import (
-            packet_sha256, partition_evidence_packet, reconstruct_evidence_packet,
+            normalize_json_packet, packet_sha256, partition_evidence_packet, reconstruct_evidence_packet,
         )
-        prepartition_packet = adapter.CURRENT_PACKET
+        prepartition_packet = normalize_json_packet(adapter.CURRENT_PACKET)
         prepartition_hash = packet_sha256(prepartition_packet)
         prepartition_path = args.output.parent/"evidence-prepartition-packet.json"
         write_json(prepartition_path, prepartition_packet)
