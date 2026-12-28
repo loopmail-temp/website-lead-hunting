@@ -27,6 +27,11 @@ on:
         description: Optional repository-relative human-reviewed nested-navigation evidence JSON
         required: false
         type: string
+      capture_audit_only:
+        description: Capture the complete packet, measure raw and losslessly deduplicated size, and make zero NIM requests
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -138,6 +143,7 @@ jobs:
           SITE_LOCATION: ${{ inputs.location || '' }}
           REPLICATE_COUNT: ${{ steps.target.outputs.replicates || inputs.replicates || '3' }}
           NAVIGATION_REVIEW_PATH: ${{ steps.target.outputs.navigation_review_path || inputs.navigation_review_path || '' }}
+          CAPTURE_AUDIT_ONLY: ${{ inputs.capture_audit_only || 'false' }}
         shell: bash
         run: |
           ARGS=(
@@ -154,6 +160,13 @@ jobs:
           fi
           if [ "$REPLICATE_COUNT" = "1" ]; then
             ARGS+=(--diagnostic-only)
+          fi
+          if [ "$CAPTURE_AUDIT_ONLY" = "true" ]; then
+            if [ "$REPLICATE_COUNT" != "1" ]; then
+              echo "Capture-audit-only requires replicates=1." >&2
+              exit 1
+            fi
+            ARGS+=(--capture-audit-only)
           fi
           python tools/run_website_ocr_assessment.py "${ARGS[@]}"
       - name: Build evidence-gap matrix and non-activating interaction audit
