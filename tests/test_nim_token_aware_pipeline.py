@@ -40,7 +40,7 @@ class TokenAwarePipelineTests(unittest.TestCase):
                                        "hero": {"caption": "Stone patio"}}
         }
 
-    def test_canonical_reference_and_registry_value_stay_in_same_batch(self):
+    def test_oversized_canonical_dependency_group_splits_losslessly(self):
         packet = {
             "views": {
                 "desktop_top": {"$evidence_ref": "ev_shared", "$occurrence_path": "$.views.desktop_top"},
@@ -50,16 +50,33 @@ class TokenAwarePipelineTests(unittest.TestCase):
             "$canonical_evidence_objects": {
                 "ev_shared": {"canonical_path": "$.views.desktop_top",
                               "sha256": "a" * 64,
-                              "value": {"ocr_text": "shared canonical OCR " * 300}}
+                              "value": {"ocr_text": "shared canonical OCR " * 2400}}
             },
         }
         batches = partition_evidence_packet(packet, max_tokens=12000, reserved_tokens=2000)
-        shared_batches = set()
-        for batch in batches:
-            if any(atom.get("dependency_group") == "ev_shared" for atom in batch["atoms"]):
-                shared_batches.add(batch["batch_index"])
-        self.assertEqual(len(shared_batches), 1)
+        shared_batches = [
+            batch for batch in batches
+            if "ev_shared" in batch["dependency_groups"]
+        ]
+        self.assertGreater(len(shared_batches), 1)
+        self.assertTrue(all(batch["estimated_prompt_tokens"] <= 12000 for batch in batches))
         self.assertEqual(reconstruct_evidence_packet(batches), packet)
+        self.assertEqual(packet_sha256(reconstruct_evidence_packet(batches)), packet_sha256(packet))
+
+        # Both references and canonical value fragments retain the same dependency ID.
+        ref_atoms = [
+            atom for batch in batches for atom in batch["atoms"]
+            if atom["path"] in (["views", "desktop_top"], ["views", "desktop_mid"])
+        ]
+        self.assertEqual(len(ref_atoms), 2)
+        self.assertTrue(all(atom["dependency_group"] == "ev_shared" for atom in ref_atoms))
+        canonical_atoms = [
+            atom for batch in batches for atom in batch["atoms"]
+            if atom.get("dependency_group") == "ev_shared"
+            and atom["path"][:2] == ["$canonical_evidence_objects", "ev_shared"]
+        ]
+        self.assertGreater(len(canonical_atoms), 2)
+        self.assertTrue(all("ev_shared" in batch["dependency_groups"] for batch in shared_batches))
 
     def test_partition_respects_token_budget_and_reconstructs_exactly(self):
         packet = self.fixture()
