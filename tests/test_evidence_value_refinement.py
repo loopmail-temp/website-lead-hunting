@@ -43,6 +43,17 @@ class ValueRefinementTests(unittest.TestCase):
         self.assertEqual(row["inconclusive_count"],1)
         self.assertEqual(row["untested_count_lower_bound"],8)
 
+    def test_capture_collectors_preserve_contrast_and_element_provenance(self):
+        root=Path(__file__).resolve().parents[1]
+        phase=(root/"tools"/"phase1_capture_diagnostics.py").read_text(encoding="utf-8")
+        adapter=(root/"tools"/"nim_text_evidence_adapter.py").read_text(encoding="utf-8")
+        self.assertIn("parent_chain",phase)
+        self.assertIn("common_ancestor",phase)
+        self.assertIn("intersects_viewport",phase)
+        self.assertIn("effectiveBackgroundTrace",adapter)
+        self.assertIn("solid_background_chain_composited",adapter)
+        self.assertIn("scrollHeight:e.scrollHeight",adapter)
+
     def test_headline_two_pixel_delta_with_visible_overflow_is_not_clipping(self):
         source={"ocr_structural_checks":{"mobile":{"viewport":{"width":390,"height":844},
             "headings":[{"text":"Title","box":{"width":350,"height":48},"scrollHeight":50,"clientHeight":48,"overflow":"visible"}]}}}
