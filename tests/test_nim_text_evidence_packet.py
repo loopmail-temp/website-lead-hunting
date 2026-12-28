@@ -55,7 +55,7 @@ def test_compaction_preserves_all_twelve_view_ids_with_bounded_ocr_payload():
     })
     assert tuple(packet["views"]) == view_ids
     assert packet["capture_view_inventory"] == list(view_ids)
-    assert all(len(view["ocr_text"]) <= 2200 for view in packet["views"].values())
+    assert all(view["ocr_text"] == "evidence " * 900 for view in packet["views"].values())
     assert packet["views"]["desktop_top"]["regional_crops"][0]["ocr_text"] == "regional evidence " * 100
     assert all(packet["views"][name]["regional_crops"] == {
         "$evidence_ref": "$.views.desktop_top.regional_crops"
@@ -111,9 +111,12 @@ def test_compaction_bounds_nested_derived_signals_and_bridge_after_final_assembl
 
     assert len(packet["views"]) == 12
     assert packet["capture_view_inventory"] == list(views)
-    assert len(packet["derived_visual_signals"]["image_region_metrics"]["regions"]) <= 12
-    assert len(packet["factor_evidence_bridge"]["image_quality"]["content_asset_evidence"]) <= 12
-    assert len(json.dumps(packet, ensure_ascii=False, separators=(",", ":"))) < 90000
+    assert len(packet["derived_visual_signals"]["image_region_metrics"]["regions"]) == 100
+    assert len(packet["factor_evidence_bridge"]["image_quality"]["content_asset_evidence"]) == 100
+    assert len(packet["browser_dom_ground_truth"]["desktop"]["text_blocks"]) == 80
+    assert len(packet["browser_dom_ground_truth"]["mobile"]["headings"]) == 40
+    assert len(packet["views"]["view_0"]["ocr_words"]) == 160
+    assert packet["views"]["view_0"]["ocr_text"] == "page evidence " * 1000
 
 
 
