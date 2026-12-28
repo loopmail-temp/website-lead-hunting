@@ -55,6 +55,54 @@ class CanonicalEvidenceReferenceTests(unittest.TestCase):
         self.assertEqual(len(restored["views"]), 12)
         self.assertEqual(restored["datedness_evidence"], original["datedness_evidence"])
 
+    def test_every_duplicate_occurrence_including_first_is_a_reference(self):
+        original = self.make_packet()
+        compacted = adapter.compact_evidence_packet(original)
+        refs = []
+        def walk(value):
+            if isinstance(value, dict):
+                if "$evidence_ref" in value:
+                    refs.append(value)
+                for child in value.values():
+                    walk(child)
+            elif isinstance(value, list):
+                for child in value:
+                    walk(child)
+        walk(compacted)
+        matching = [ref for ref in refs if ref["$canonical_path"].endswith(".ocr")]
+        self.assertEqual(len(matching), 2)
+        self.assertEqual({ref["$occurrence_path"] for ref in matching}, {
+            "$.views.desktop_top.ocr", "$.views.desktop_mid.ocr"
+        })
+        self.assertEqual(matching[0]["$sha256"], matching[1]["$sha256"])
+
+    def test_registry_does_not_duplicate_nested_parent_and_child_structures(self):
+        shared_child = {"payload": "A repeated child structure with enough content to qualify." * 8}
+        shared_parent = {"child": shared_child, "metadata": "same parent"}
+        packet = {"left": shared_parent, "right": copy.deepcopy(shared_parent),
+                  "outside": copy.deepcopy(shared_child)}
+        compacted = adapter.compact_evidence_packet(packet)
+        registry = compacted["$canonical_evidence_objects"]
+        self.assertEqual(len(registry), 1)
+        only_record = next(iter(registry.values()))
+        self.assertEqual(only_record["value"], shared_parent)
+        self.assertEqual(adapter.resolve_evidence_references(compacted)["left"], shared_parent)
+        self.assertEqual(adapter.resolve_evidence_references(compacted)["right"], shared_parent)
+        self.assertEqual(adapter.resolve_evidence_references(compacted)["outside"], shared_child)
+
+    def test_deduplicated_serialization_is_smaller_when_repeated_structures_exist(self):
+        repeated = {"ocr_text": "A long repeated OCR passage. " * 80,
+                    "words": [{"text": "Contact", "box_px": [10, 20, 50, 12]}] * 20}
+        packet = {"views": {"desktop_top": {"ocr": copy.deepcopy(repeated)},
+                            "desktop_mid": {"ocr": copy.deepcopy(repeated)}},
+                  "unique_evidence": "This unique evidence must remain present."}
+        compacted = adapter.compact_evidence_packet(packet)
+        original_size = len(__import__("json").dumps(packet, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        compacted_size = len(__import__("json").dumps(compacted, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        self.assertLess(compacted_size, original_size)
+        self.assertEqual(adapter.resolve_evidence_references(compacted)["unique_evidence"],
+                         packet["unique_evidence"])
+
     def test_references_keep_canonical_and_occurrence_source_locations(self):
         compacted = adapter.compact_evidence_packet(self.make_packet())
         references = []
@@ -73,7 +121,9 @@ class CanonicalEvidenceReferenceTests(unittest.TestCase):
             self.assertTrue(reference["$occurrence_path"].startswith("$."))
             record = compacted["$canonical_evidence_objects"][reference["$evidence_ref"]]
             self.assertTrue(record["canonical_path"].startswith("$."))
+            self.assertEqual(reference["$canonical_path"], record["canonical_path"])
             self.assertEqual(len(record["sha256"]), 64)
+            self.assertEqual(reference["$sha256"], record["sha256"])
 
     def test_field_size_audit_reports_exact_repeats_without_mutating_packet(self):
         packet = self.make_packet()
