@@ -112,6 +112,65 @@ def test_compaction_bounds_nested_derived_signals_and_bridge_after_final_assembl
     assert len(json.dumps(packet, ensure_ascii=False, separators=(",", ":"))) < 90000
 
 
+
+def test_deduplication_references_exact_repeated_evidence_without_removing_occurrences():
+    from nim_text_evidence_adapter import _deduplicate_prompt_evidence
+
+    repeated = {
+        "label": "same measured navigation control",
+        "bounds": {"x": 12, "y": 24, "width": 300, "height": 48},
+        "measurements": {"font_size": 16, "touch_target": 48, "visible": True},
+    }
+    source = {
+        "views": {
+            "desktop_top": {"controls": [repeated, dict(repeated)]},
+            "mobile_top": {"controls": [dict(repeated)]},
+        },
+        "unique_datedness_evidence": {
+            "dated_pattern": "legacy navigation controls",
+            "independent_indicator_count": 2,
+        },
+    }
+    compact = _deduplicate_prompt_evidence(source)
+
+    assert len(compact["views"]["desktop_top"]["controls"]) == 2
+    assert compact["views"]["desktop_top"]["controls"][0] == repeated
+    assert compact["views"]["desktop_top"]["controls"][1] == {
+        "$evidence_ref": "$.views.desktop_top.controls[0]"
+    }
+    assert compact["views"]["mobile_top"]["controls"][0] == {
+        "$evidence_ref": "$.views.desktop_top.controls[0]"
+    }
+    assert compact["unique_datedness_evidence"] == source["unique_datedness_evidence"]
+
+
+def test_deduplication_preserves_all_twelve_view_keys_and_inventory():
+    from nim_text_evidence_adapter import _deduplicate_prompt_evidence
+
+    view_ids = (
+        "desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom",
+        "mobile_top", "mobile_mid", "mobile_lower", "mobile_bottom",
+        "desktop_scroll_sequence", "mobile_scroll_sequence",
+        "desktop_bottom_text_detail", "mobile_bottom_text_detail",
+    )
+    shared = {"measurement": "identical capture metadata", "viewport": [1440, 900]}
+    source = {
+        "views": {name: {"capture": dict(shared), "ocr_text": f"unique evidence {name}"}
+                  for name in view_ids},
+        "capture_view_inventory": list(view_ids),
+    }
+    compact = _deduplicate_prompt_evidence(source)
+
+    assert tuple(compact["views"]) == view_ids
+    assert compact["capture_view_inventory"] == list(view_ids)
+    assert compact["views"]["desktop_top"]["capture"] == shared
+    assert compact["views"]["mobile_top"]["capture"] == {
+        "$evidence_ref": "$.views.desktop_top.capture"
+    }
+    assert all(compact["views"][name]["ocr_text"] == f"unique evidence {name}"
+               for name in view_ids)
+
+
 def test_design_freshness_consistency_check_flags_structured_yes_vs_narrative_no():
     from nim_text_evidence_adapter import reconcile_design_freshness_consistency
 
