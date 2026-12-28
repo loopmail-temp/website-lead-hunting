@@ -255,7 +255,9 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         .slice(0,60).map(x=>({tag:x.e.tagName,className:String(x.e.className||'').slice(0,100),
           backgroundImage:x.s.backgroundImage.slice(0,300),backgroundSize:x.s.backgroundSize,box:box(x.e)}));
       const headings=[...document.querySelectorAll('h1,h2,h3,h4')].filter(visible).slice(0,100).map(e=>({
-        tag:e.tagName,text:text(e),box:box(e),...style(e),parentStyle:e.parentElement?style(e.parentElement):{}}));
+        tag:e.tagName,text:text(e),box:box(e),scrollWidth:e.scrollWidth,clientWidth:e.clientWidth,
+        scrollHeight:e.scrollHeight,clientHeight:e.clientHeight,overflow:getComputedStyle(e).overflow,
+        whiteSpace:getComputedStyle(e).whiteSpace,...style(e),parentStyle:e.parentElement?style(e.parentElement):{}}));
       // Preserve the full navigation tree, including collapsed/hidden submenu descendants.
       // This is structural evidence only; it does not assume that one submenu is poor UX.
       let navigationRoots=[...document.querySelectorAll('nav,[role=navigation]')];
