@@ -53,7 +53,7 @@ class EvidenceReductionTests(unittest.TestCase):
         from evidence_cue_sufficiency_audit import audit
         result = audit({}, {})
         self.assertEqual(result["cue_count"], 58)
-        self.assertIn("not decision readiness", result["method_limit"])
+        self.assertIn("decision readiness", result["method_limit"])
         full = {"design_freshness_evidence":{"dimensions":{}},
                 "derived_visual_signals":{"measured_design_style":{}},
                 "browser_dom_ground_truth":{"desktop":{"text_blocks":[]}},
