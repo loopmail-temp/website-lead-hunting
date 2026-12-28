@@ -54,7 +54,7 @@ def _targets(phase):
             b=t.get("box") or {}
             if not _intersects(b,w,h):off+=1;continue
             visible.append({"index":t.get("index"),"tag":t.get("tag"),"text":t.get("text"),"identity":t.get("identity"),
-                "parent_chain":t.get("parent_chain"),"box":b,"below_44x44":not bool(t.get("hitbox_at_least_44x44"),
+                "parent_chain":t.get("parent_chain"),"box":b,"below_44x44":not bool(t.get("hitbox_at_least_44x44")),
                 "hit_test_status":t.get("hit_test_status"),"hit_test_reachable":t.get("hit_test_reachable"),
                 "blocked_hit_test_point_count":t.get("blocked_hit_test_point_count")})
         out.append({"profile":p.get("name"),"viewport":{"width":w,"height":h},
