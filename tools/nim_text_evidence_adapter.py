@@ -1369,7 +1369,14 @@ def _parse_json(text: str, predicate) -> dict:
 
 
 def _evidence_text() -> str:
-    return CURRENT_EVIDENCE_TEXT or json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
+    packet_text = CURRENT_EVIDENCE_TEXT or json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
+    return (
+        "LOSSLESS EVIDENCE REFERENCES: Some repeated, structurally identical objects are represented "
+        "as {\"$evidence_ref\": \"JSON_PATH\"}. Resolve that path against this same evidence packet "
+        "and use the referenced object exactly as if it appeared inline. References do not indicate "
+        "missing evidence. Array positions and counts are preserved; do not ignore repeated references.\n"
+        + packet_text
+    )
 
 
 def _cue_prompt() -> str:
