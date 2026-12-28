@@ -671,11 +671,52 @@ def main():
         **{key:value for key,value in size_report.items() if key not in {"raw_packet","losslessly_deduplicated_packet"}}},
         ensure_ascii=False),flush=True)
     if args.capture_audit_only:
-        write_json(args.output.parent/"evidence-prompt-compact.json",adapter.CURRENT_PACKET)
-        print(json.dumps({"event":"capture_audit_only_complete","nim_requests_made":0,
+        # Persist the exact compact packet passed to the production partitioner,
+        # then exercise the same lossless partition/reconstruction guard offline.
+        # This branch exits before any NIM transport can be invoked.
+        from nim_token_aware_pipeline import (
+            packet_sha256, partition_evidence_packet, reconstruct_evidence_packet,
+        )
+        prepartition_packet = adapter.CURRENT_PACKET
+        prepartition_hash = packet_sha256(prepartition_packet)
+        prepartition_path = args.output.parent/"evidence-prepartition-packet.json"
+        write_json(prepartition_path, prepartition_packet)
+        batches = partition_evidence_packet(
+            prepartition_packet, max_tokens=180_000, reserved_tokens=30_000,
+        )
+        reconstructed = reconstruct_evidence_packet(batches, source_packet=prepartition_packet)
+        reconstructed_hash = packet_sha256(reconstructed)
+        if reconstructed_hash != prepartition_hash or reconstructed != prepartition_packet:
+            raise ValueError("Capture-only pre-partition reconstruction did not match the in-memory packet.")
+        batches_path = args.output.parent/"evidence-prepartition-batches.json"
+        write_json(batches_path, batches)
+        partition_audit = {
+            "schema_version": "capture-only-prepartition-audit-v1",
+            "source_packet_sha256": prepartition_hash,
+            "reconstructed_packet_sha256": reconstructed_hash,
+            "source_packet_path": str(prepartition_path),
+            "batches_path": str(batches_path),
+            "batch_count": len(batches),
+            "atom_count": sum(len(batch.get("atoms") or []) for batch in batches),
+            "max_prompt_tokens": 180_000,
+            "reserved_prompt_tokens": 30_000,
+            "reconstruction_verified": True,
+            "nim_requests_made": 0,
+            "image_payloads_sent": False,
+            "view_inventory": prepartition_packet.get("capture_view_inventory") or [],
+        }
+        write_json(args.output.parent/"evidence-prepartition-audit.json", partition_audit)
+        write_json(args.output.parent/"evidence-prompt-compact.json",prepartition_packet)
+        print(json.dumps({"event":"capture_audit_only_complete",
+            "nim_requests_made":0,
             "raw_packet_chars":size_report["raw_packet_chars"],
             "deduplicated_packet_chars":size_report["deduplicated_packet_chars"],
-            "views":len(size_report["view_inventory"]),"audit_file":str(args.output.parent/"evidence-size-audit.json")},
+            "prepartition_packet_sha256":prepartition_hash,
+            "batch_count":len(batches),
+            "atom_count":partition_audit["atom_count"],
+            "reconstruction_verified":True,
+            "views":len(size_report["view_inventory"]),
+            "audit_file":str(args.output.parent/"evidence-prepartition-audit.json")},
             ensure_ascii=False),flush=True)
         return 0
     if not nim_api_key:
