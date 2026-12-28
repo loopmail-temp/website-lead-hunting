@@ -40,6 +40,71 @@ def _estimate_evidence_batch_prompt_tokens(prompt, estimate_tokens_fn):
     return estimate_tokens_fn(prompt) + EVIDENCE_BATCH_COMPLETION_TOKENS
 
 
+TEXT_ONLY_SYSTEM_PROMPT = (
+    "Assess only supplied OCR text, browser DOM facts, measured geometry, "
+    "resource checks and numeric CV descriptors. No screenshots or image payloads "
+    "are supplied. Do not claim to see image subjects or visual polish; use not_visible "
+    "when unsupported."
+)
+
+
+def build_text_only_messages(prompt: str) -> list[dict]:
+    """Return the exact system/user messages sent by the production text adapter."""
+    return [
+        {"role": "system", "content": TEXT_ONLY_SYSTEM_PROMPT},
+        {"role": "user", "content": str(prompt)},
+    ]
+
+
+def build_evidence_batch_prompt(batch: dict, questions: dict) -> str:
+    """Build the exact production evidence-extraction user prompt."""
+    batch_json = json.dumps(batch, ensure_ascii=False, separators=(",", ":"))
+    return (
+        "You are analyzing one bounded evidence partition from a single website-assessment replicate. "
+        "This is an evidence-extraction call, not a score or final cue decision. "
+        "Use only the supplied atoms. Each atom has an exact source path. Some values are represented "
+        "by canonical evidence references; resolve them only through the canonical object record included "
+        "in this same batch. String fragments with the same path are consecutive pieces and must be read "
+        "in fragment_index order. Do not infer from absent evidence and do not claim to see screenshots. "
+        "Return concise, concrete observations relevant to the production cue inventory. Every observation "
+        "must include cue_id, exact source_path, and one factual observation. Return at most 16 observations "
+        "total for this batch; prefer the strongest distinct facts and omit weak or duplicate details. "
+        "Keep each observation at or below 240 characters. Do not create observations for cues with no relevant "
+        "evidence in this batch. Do not return yes/no cue decisions, severities, factor scores, an overall score, "
+        "or a verdict. Return only this compact JSON object "
+        "{\"observations\":[{\"cue_id\":\"production cue id\","
+        "\"source_path\":[\"top-level field\",\"nested field or view\"],"
+        "\"observation\":\"measured or directly observed fact\"}]}. "
+        "The production cue inventory and questions are:\n"
+        + json.dumps(questions, ensure_ascii=False, separators=(",", ":"))
+        + "\nBounded evidence batch (all source values assigned to this batch):\n"
+        + batch_json
+    )
+
+
+def build_synthesis_prompt(synthesis_input: dict, retry_focus: list,
+                           cue_prompt_fn) -> str:
+    """Build the exact production final-synthesis user prompt."""
+    synthesis_json = json.dumps(synthesis_input, ensure_ascii=False, separators=(",", ":"))
+    retry_instruction = (
+        "Conditional retry focus factors: " + json.dumps(retry_focus) +
+        ". Re-evaluate only these named factors using the current batch findings; "
+        "do not repeat prior conclusions without reviewing their source measurements.\n"
+    ) if retry_focus else ""
+    synthesis_prefix = (
+        "FINAL SYNTHESIS STAGE: combine the structured observations from every evidence batch "
+        "for this same single replicate. Do not treat a batch as a separate replicate. "
+        "Resolve cross-view findings using exact source paths and preserve uncertainty where "
+        "observations are incomplete or conflicting. Apply the existing production cue meanings "
+        "and guardrails exactly; do not change scoring factors, weights, severity thresholds, "
+        "eligibility requirements, or the pinned evaluator methodology. Do not calculate a score "
+        "or verdict. The following payload contains all batch observations and the source packet hash; "
+        "it does not contain raw evidence a second time.\n"
+        + retry_instruction
+    )
+    return synthesis_prefix + cue_prompt_fn(evidence_text=synthesis_json)
+
+
 def _raise_if_evidence_batch_truncated(payload, response_text, batch):
     """Reject capped evidence output before parsing; never attempt model repair."""
     finish_reason = ((payload.get("choices") or [{}])[0].get("finish_reason"))
@@ -1442,12 +1507,8 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
     # Hard text-only transport: ignore legacy state/assets arguments.
     image_names = []
     user_content = str(prompt)
-    system_content = ("Assess only supplied OCR text, browser DOM facts, measured geometry, "
-                      "resource checks and numeric CV descriptors. No screenshots or image payloads "
-                      "are supplied. Do not claim to see image subjects or visual polish; use not_visible "
-                      "when unsupported.")
     body = {"model": TEXT_MODEL,
-            "messages": [{"role": "system", "content": system_content}, {"role": "user", "content": user_content}],
+            "messages": build_text_only_messages(user_content),
             "temperature": 0, "top_p": 1, "max_tokens": max_tokens,
             "stream": False, "chat_template_kwargs": {"enable_thinking": False}}
     req = Request(API_URL, data=json.dumps(body).encode("utf-8"), headers={
@@ -1756,27 +1817,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
 
         def analyze_batch(batch):
             batch_json = json.dumps(batch, ensure_ascii=False, separators=(",", ":"))
-            prompt = (
-                "You are analyzing one bounded evidence partition from a single website-assessment replicate. "
-                "This is an evidence-extraction call, not a score or final cue decision. "
-                "Use only the supplied atoms. Each atom has an exact source path. Some values are represented "
-                "by canonical evidence references; resolve them only through the canonical object record included "
-                "in this same batch. String fragments with the same path are consecutive pieces and must be read "
-                "in fragment_index order. Do not infer from absent evidence and do not claim to see screenshots. "
-                "Return concise, concrete observations relevant to the production cue inventory. Every observation "
-                "must include cue_id, exact source_path, and one factual observation. Return at most 16 observations "
-                "total for this batch; prefer the strongest distinct facts and omit weak or duplicate details. "
-                "Keep each observation at or below 240 characters. Do not create observations for cues with no relevant "
-                "evidence in this batch. Do not return yes/no cue decisions, severities, factor scores, an overall score, "
-                "or a verdict. Return only this compact JSON object "
-                "{\"observations\":[{\"cue_id\":\"production cue id\","
-                "\"source_path\":[\"top-level field\",\"nested field or view\"],"
-                "\"observation\":\"measured or directly observed fact\"}]}. "
-                "The production cue inventory and questions are:\n"
-                + json.dumps(questions, ensure_ascii=False, separators=(",", ":"))
-                + "\nBounded evidence batch (all source values assigned to this batch):\n"
-                + batch_json
-            )
+            prompt = build_evidence_batch_prompt(batch, questions)
             estimated = _estimate_evidence_batch_prompt_tokens(prompt, estimate_tokens)
             if estimated > max_request_tokens:
                 raise ValueError(
@@ -1832,27 +1873,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             return {"observations": observations}
 
         def synthesize(synthesis_input):
-            synthesis_json = json.dumps(
-                synthesis_input, ensure_ascii=False, separators=(",", ":")
-            )
             retry_focus = CURRENT_PACKET.get("conditional_retry_focus_factors") or []
-            retry_instruction = (
-                "Conditional retry focus factors: " + json.dumps(retry_focus) +
-                ". Re-evaluate only these named factors using the current batch findings; "
-                "do not repeat prior conclusions without reviewing their source measurements.\n"
-            ) if retry_focus else ""
-            synthesis_prefix = (
-                "FINAL SYNTHESIS STAGE: combine the structured observations from every evidence batch "
-                "for this same single replicate. Do not treat a batch as a separate replicate. "
-                "Resolve cross-view findings using exact source paths and preserve uncertainty where "
-                "observations are incomplete or conflicting. Apply the existing production cue meanings "
-                "and guardrails exactly; do not change scoring factors, weights, severity thresholds, "
-                "eligibility requirements, or the pinned evaluator methodology. Do not calculate a score "
-                "or verdict. The following payload contains all batch observations and the source packet hash; "
-                "it does not contain raw evidence a second time.\n"
-                + retry_instruction
-            )
-            prompt = synthesis_prefix + _cue_prompt(evidence_text=synthesis_json)
+            prompt = build_synthesis_prompt(synthesis_input, retry_focus, _cue_prompt)
             estimated = estimate_tokens(prompt) + 8192
             if estimated > max_request_tokens:
                 raise ValueError(
