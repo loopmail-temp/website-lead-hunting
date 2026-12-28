@@ -657,9 +657,10 @@ def main():
     size_report={
         "raw_packet":raw_evidence_size_audit,
         "losslessly_deduplicated_packet":deduplicated_size_audit,
-        "raw_packet_chars":raw_evidence_size_audit["total_chars"],
+        "raw_packet_chars":raw_evidence_size_audit["total_characters"],
+                "raw_packet_bytes":raw_evidence_size_audit["total_utf8_bytes"],
         "deduplicated_packet_chars":len(adapter.CURRENT_EVIDENCE_TEXT),
-        "deduplication_reduction_chars":raw_evidence_size_audit["total_chars"]-len(adapter.CURRENT_EVIDENCE_TEXT),
+        "deduplication_reduction_chars":raw_evidence_size_audit["total_characters"]-len(adapter.CURRENT_EVIDENCE_TEXT),
         "canonical_reference_count":len(adapter.CURRENT_PACKET.get("$canonical_evidence_objects") or {}),
         "view_inventory":adapter.CURRENT_PACKET.get("capture_view_inventory") or [],
         "screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
