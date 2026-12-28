@@ -189,7 +189,8 @@ def run_exact_prompt_preflight(
             "class": type(tokenizer).__name__,
             "name_or_path": getattr(tokenizer, "name_or_path", None),
             "vocab_size": getattr(tokenizer, "vocab_size", None),
-            "revision": getattr(tokenizer, "init_kwargs", {}).get("_commit_hash"),
+            "revision": (getattr(tokenizer, "init_kwargs", {}).get("_commit_hash")
+                         or getattr(tokenizer, "_nim_preflight_metadata", {}).get("revision")),
             "chat_template_counting": True,
             "enable_thinking": False,
         },
