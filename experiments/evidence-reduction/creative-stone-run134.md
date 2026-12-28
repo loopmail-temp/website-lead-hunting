@@ -85,3 +85,14 @@ See [creative-stone-run134-cue-sufficiency.md](creative-stone-run134-cue-suffici
 A value-level review of all 58 production cues supersedes the earlier structural-path-only sufficiency claim. Final dispositions: 14 supported within narrow capture scope, 25 partial, 18 explicitly unassessable, and one not applicable. The revised rebuilt packet is 842,429 bytes (79.81% smaller than the losslessly deduplicated packet).
 
 See [creative-stone-run134-value-review.md](creative-stone-run134-value-review.md) for the complete cue-by-cue values, viewport provenance, limitations, and required refinements. The result does not establish equivalence for all cues; no NIM call, scoring, paired assessment, or new replicate was performed.
+
+
+## Value/provenance refinement pass
+
+The revised evidence projection now carries recomputed contrast samples with background provenance, viewport-visible target counts, overlap identity classifications, heading scroll/client geometry, and navigation outcome status counts. The rebuilt packet with this added evidence is **941,891 bytes** (77.42% below the 4,172,208-byte deduplicated packet; 92.00% below the full 11,776,801-byte JSON).
+
+The conservative cue disposition is now **13 supported narrowly, 26 partial, 18 unassessable, one not applicable**. Footer dark-text legibility was downgraded to partial because the original capture lacks a compositing trace for the stored effective background. The historical header overlap records also lack element/ancestor identity and therefore remain ambiguous.
+
+The new capture instrumentation now retains solid ancestor background compositing traces (and explicitly marks image/opacity backgrounds unresolved), element identity and parent-chain information for hitbox review, viewport intersection counts, and heading scroll/client dimensions. This improves subsequent captures but does not retroactively fill Run #134's missing fields.
+
+See [the updated value-level review](creative-stone-run134-value-review.md) for measurements and limitations. No new capture, NIM request, scoring, or replicate was performed.
