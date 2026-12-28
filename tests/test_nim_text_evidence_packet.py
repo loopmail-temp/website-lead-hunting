@@ -3,6 +3,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from nim_text_evidence_adapter import compact_evidence_packet
+from nim_text_evidence_adapter import (
+    EVIDENCE_BATCH_COMPLETION_TOKENS,
+    _estimate_evidence_batch_prompt_tokens,
+    _raise_if_evidence_batch_truncated,
+)
 
 
 def test_compact_packet_keeps_factor_evidence_bridge_as_top_level_prompt_evidence():
@@ -226,3 +231,23 @@ def test_design_freshness_consistency_check_accepts_aligned_dated_judgment():
 
     assert result["status"] == "consistent"
     assert result["narrative_conflict_detected"] is False
+
+
+
+def test_evidence_batch_uses_64k_completion_budget_in_preflight():
+    assert EVIDENCE_BATCH_COMPLETION_TOKENS == 64_000
+    assert _estimate_evidence_batch_prompt_tokens("prompt", lambda _: 18_650) == 82_650
+
+
+def test_evidence_batch_truncation_still_fails_closed_without_repair():
+    batch = {"batch_index": 0, "batch_count": 3}
+    truncated = {
+        "choices": [{"finish_reason": "length"}],
+        "usage": {"completion_tokens": 64_000},
+    }
+    import pytest
+    with pytest.raises(ValueError, match="truncated at the completion limit"):
+        _raise_if_evidence_batch_truncated(truncated, '{"observations":[', batch)
+
+    complete = {"choices": [{"finish_reason": "stop"}], "usage": {"completion_tokens": 120}}
+    assert _raise_if_evidence_batch_truncated(complete, '{"observations":[]}', batch) is None
