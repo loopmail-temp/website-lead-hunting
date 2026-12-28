@@ -123,14 +123,16 @@ def derive_visual_signals(screenshot_dir,packet):
         quantized=(crop//16).astype(np.uint8)
         _,color_counts=np.unique(quantized.reshape(-1,3),axis=0,return_counts=True)
         dominant_share=float(color_counts.max()/max(1,color_counts.sum()))
-        words=(packet.get("views") or {}).get(view,{}).get("ocr_words") or []
+        view_record=(packet.get("views") or {}).get(view,{})
+        words=view_record.get("ocr_pass_observations") or view_record.get("ocr_words") or []
         overlap_words=[]
         for word in words:
             wb=word.get("box_px") or [0,0,0,0]
             wx,wy,ww,wh=[int(v or 0) for v in wb[:4]]
             inter=max(0,min(wx+ww,right)-max(wx,left))*max(0,min(wy+wh,bottom)-max(wy,top))
             if inter/max(1,ww*wh)>=0.35:
-                overlap_words.append(str(word.get("text") or ""))
+                overlap_words.append({"text":str(word.get("text") or ""), "ocr_pass":word.get("ocr_pass"),
+                                      "confidence":word.get("confidence"), "box_px":list(wb[:4])})
         rendered_ratio=w/max(1,h); natural_ratio=(natural_w/max(1,natural_h)) if natural_w and natural_h else 0
         object_fit=str(item.get("objectFit") or "unknown")
         aspect_delta=abs(rendered_ratio-natural_ratio)/max(0.01,natural_ratio) if natural_ratio else None
@@ -143,7 +145,7 @@ def derive_visual_signals(screenshot_dir,packet):
             "upscale_ratio":{"width":round(w/max(1,natural_w),3) if natural_w else None,
                              "height":round(h/max(1,natural_h),3) if natural_h else None},
             "aspect_ratio_delta":round(aspect_delta,3) if aspect_delta is not None else None,
-            "ocr_words_overlapping_image_region":overlap_words[:30],
+            "ocr_words_overlapping_image_region":overlap_words,
             "cv":{"laplacian_variance_sharpness_proxy":round(lap,2),
                   "edge_density":round(edges,4),"mean_brightness":round(float(np.mean(gray)),1),
                   "mean_saturation":round(float(np.mean(hsv[:,:,1])),1),
