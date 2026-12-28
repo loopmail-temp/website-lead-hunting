@@ -148,6 +148,31 @@ class TokenAwarePipelineTests(unittest.TestCase):
         self.assertIn("original captured text", message)
         self.assertIn("altered reconstructed text", message)
 
+    def test_batch_observations_are_bounded_deduplicated_and_source_grounded(self):
+        from nim_token_aware_pipeline import validate_batch_observations
+        batch = {"atoms": [{"path": ["views", "desktop_top", "ocr_text"], "value": "Heading"}]}
+        valid = {"observations": [
+            {"cue_id": "hero_presence", "source_path": ["views", "desktop_top", "ocr_text"],
+             "observation": "OCR contains the heading."},
+            {"cue_id": "hero_presence", "source_path": ["views", "desktop_top", "ocr_text"],
+             "observation": "Duplicate observation."},
+        ]}
+        result = validate_batch_observations(valid, batch, ["hero_presence"])
+        self.assertEqual(len(result["observations"]), 1)
+        with self.assertRaisesRegex(ValueError, "output limit"):
+            validate_batch_observations({"observations": [valid["observations"][0]] * 17},
+                                        batch, ["hero_presence"])
+        with self.assertRaisesRegex(ValueError, "unknown cue or source path"):
+            validate_batch_observations({"observations": [{
+                "cue_id": "hero_presence", "source_path": ["views", "mobile_top"],
+                "observation": "Not from this batch.",
+            }]}, batch, ["hero_presence"])
+        with self.assertRaisesRegex(ValueError, "240 characters"):
+            validate_batch_observations({"observations": [{
+                "cue_id": "hero_presence", "source_path": ["views", "desktop_top", "ocr_text"],
+                "observation": "x" * 241,
+            }]}, batch, ["hero_presence"])
+
     def test_synthesis_requires_exact_cue_coverage_and_evidence(self):
         ids = ["hero_presence", "mobile_layout"]
         valid = {"cue_answers": {"hero_presence": "yes", "mobile_layout": "not_visible"},
