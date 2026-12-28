@@ -643,6 +643,10 @@ def main():
     # packet only after every factor bridge and diagnostic object has been added.
     adapter.CURRENT_PACKET=adapter.compact_evidence_packet(adapter.CURRENT_PACKET)
     adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
+    print(json.dumps({"event":"evidence_packet_lossless_deduplication_complete",
+        "deduplicated_prompt_packet_chars":len(adapter.CURRENT_EVIDENCE_TEXT),
+        "views":len(adapter.CURRENT_PACKET.get("views") or {}),
+        "view_inventory":adapter.CURRENT_PACKET.get("capture_view_inventory") or []}),flush=True)
     if len(adapter.CURRENT_EVIDENCE_TEXT)>90000:
         raise RuntimeError("Compacted NIM evidence packet exceeded the 90,000-character prompt budget.")
     adapter._cue_prompt=v10_text_only_prompt
