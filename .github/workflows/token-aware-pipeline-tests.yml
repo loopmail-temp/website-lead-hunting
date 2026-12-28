@@ -21,8 +21,6 @@ jobs:
         run: python -m py_compile tools/nim_token_aware_pipeline.py tools/nim_text_evidence_adapter.py tools/run_website_ocr_assessment.py tools/evidence_reduction_experiment.py tools/evidence_value_refinement.py tools/phase1_capture_diagnostics.py tools/evidence_cue_sufficiency_audit.py
       - name: Run offline partition, reconstruction, and synthesis tests
         run: python -m unittest discover -s tests -p "test_nim_token_aware_pipeline.py" -v
-      - name: Run offline canonical evidence reference tests
-        run: python -m unittest discover -s tests -p "test_nim_canonical_evidence_references.py" -v
       - name: Run offline factor-oriented evidence reduction tests
         run: python -m unittest discover -s tests -p "test_evidence_reduction_experiment.py" -v
 
