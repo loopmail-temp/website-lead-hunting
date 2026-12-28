@@ -3,7 +3,7 @@
 from __future__ import annotations
 import argparse, hashlib, json
 from pathlib import Path
-from evidence_value_refinement import build_value_refinement\nfrom evidence_value_refinement import build_value_refinement
+from evidence_value_refinement import build_value_refinement
 
 VIEWS = ("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 REQUIRED = ("hero_imagery","design_freshness","readability","layout_mobile","broken_images")
@@ -54,7 +54,7 @@ def compact_phase1(d):
           "touch_target_summary":item.get("touch_target_summary"),
           "viewport_intersecting_target_count":item.get("touch_target_summary",{}).get("viewport_intersecting"),
           "viewport_intersecting_below_44x44_count":item.get("touch_target_summary",{}).get("viewport_intersecting_below_44x44"),
-          "offscreen_not_tested_count":item.get("touch_target_summary",{}).get("offscreen_not_tested"),\n          "viewport_intersecting_target_count":item.get("touch_target_summary",{}).get("viewport_intersecting"),\n          "viewport_intersecting_below_44x44_count":item.get("touch_target_summary",{}).get("viewport_intersecting_below_44x44"),\n          "offscreen_not_tested_count":item.get("touch_target_summary",{}).get("offscreen_not_tested"),
+          "offscreen_not_tested_count":item.get("touch_target_summary",{}).get("offscreen_not_tested"),
           "below_threshold_or_blocked_targets":compact_targets,
           "header_target_geometry":[pick(t,("index","tag","role","text","identity","parent_chain","box","viewport_intersection","intersects_viewport","hitbox_at_least_44x44","hit_test_reachable","blocked_hit_test_point_count")) for t in header_targets],
           "header_overlap_samples":overlaps,
