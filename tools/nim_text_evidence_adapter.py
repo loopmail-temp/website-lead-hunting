@@ -212,13 +212,13 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         const c=rgb.map(v=>{v/=255;return v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4)});
         return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2]; };
       const effectiveBackground = el => {
-        let node=el; const chain=[]; let composite=[255,255,255]; let imageBackground=false;
+        let node=el; const chain=[]; let composite=[255,255,255]; let imageBackground=false; let opacityUnresolved=false;
         const ancestors=[];
-        while(node&&node!==document.documentElement){ancestors.push(node);node=node.parentElement;}
+        while(node){ancestors.push(node);node=node.parentElement;}
         for(const current of ancestors.reverse()){
           const st=getComputedStyle(current), color=parseColor(st.backgroundColor);
           const hasImage=st.backgroundImage&&st.backgroundImage!=='none';
-          if(hasImage) imageBackground=true;
+          if(hasImage) imageBackground=true;\n          if(Number(st.opacity)<0.999) opacityUnresolved=true;
           if(color&&color.alpha>0){
             composite=composite.map((under,i)=>Math.round(color.rgb[i]*color.alpha+under*(1-color.alpha)));
           }
@@ -226,7 +226,7 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
             background:st.backgroundColor,background_image:hasImage,opacity:st.opacity});
         }
         const rgb='rgb('+composite.join(', ')+')';
-        return {color:rgb,trace:chain.slice(-8),status:imageBackground?'image_background_unresolved':'solid_background_chain_composited'};
+        return {color:rgb,trace:chain.slice(-8),status:imageBackground?'image_background_unresolved':opacityUnresolved?'ancestor_opacity_unresolved':'solid_background_chain_composited'};
       };
       const contrastRatio = (fg,bg) => {const a=luminance(fg),b=luminance(bg);if(a===null||b===null)return null;
         return Math.round(((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05))*100)/100; };
