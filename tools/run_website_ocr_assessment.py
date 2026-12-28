@@ -651,7 +651,13 @@ def main():
     print(json.dumps({"event":"evidence_packet_pre_dedup_size_audit",
         **raw_evidence_size_audit},ensure_ascii=False),flush=True)
     adapter.CURRENT_RAW_PACKET=packet
-    adapter.CURRENT_PACKET=adapter.compact_evidence_packet(packet)
+    if args.capture_audit_only:
+        # The capture-only path uses the same strict lossless projection as the
+        # intended NIM prompt contract; the original packet remains the audit source.
+        projected_packet=adapter.build_nim_prompt_packet(packet)
+        adapter.CURRENT_PACKET=adapter.compact_evidence_packet(projected_packet)
+    else:
+        adapter.CURRENT_PACKET=adapter.compact_evidence_packet(packet)
     adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
     deduplicated_size_audit=adapter.evidence_size_audit(adapter.CURRENT_PACKET)
     size_report={
@@ -681,13 +687,69 @@ def main():
         prepartition_hash = packet_sha256(prepartition_packet)
         prepartition_path = args.output.parent/"evidence-prepartition-packet.json"
         write_json(prepartition_path, prepartition_packet)
+        from nim_text_evidence_adapter import (
+            EVIDENCE_BATCH_MAX_PROMPT_TOKENS, EVIDENCE_BATCH_COMPLETION_TOKENS,
+            EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS, _evidence_batch_input_budget,
+            build_evidence_batch_prompt, build_synthesis_prompt, build_text_only_messages,
+        )
+        from nim_prompt_preflight import run_exact_prompt_preflight
+        from transformers import AutoTokenizer
+
+        max_prompt_tokens = _evidence_batch_input_budget()
         batches = partition_evidence_packet(
-            prepartition_packet, max_tokens=180_000, reserved_tokens=30_000,
+            prepartition_packet, max_tokens=max_prompt_tokens,
+            reserved_tokens=EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS,
         )
         reconstructed = reconstruct_evidence_packet(batches, source_packet=prepartition_packet)
         reconstructed_hash = packet_sha256(reconstructed)
         if reconstructed_hash != prepartition_hash or reconstructed != prepartition_packet:
             raise ValueError("Capture-only pre-partition reconstruction did not match the in-memory packet.")
+
+        # Count the exact production system/user messages after applying the
+        # model's own chat template. Synthesis is checked against the maximum
+        # bounded observation payload, not a guessed average model response.
+        questions = {
+            group: [{"id": cue_id, "question": question} for cue_id, question in entries]
+            for group, entries in review.CUE_QUESTIONS.items()
+        }
+        cue_ids = list(dict.fromkeys(
+            cue_id for entries in review.CUE_QUESTIONS.values() for cue_id, _ in entries
+        ))
+        try:
+            tokenizer = AutoTokenizer.from_pretrained(
+                "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
+                trust_remote_code=True,
+            )
+            preflight = run_exact_prompt_preflight(
+                tokenizer=tokenizer,
+                batches=batches,
+                questions=questions,
+                cue_ids=cue_ids,
+                source_packet_sha256=prepartition_hash,
+                cue_prompt_fn=v10_text_only_prompt,
+                retry_focus=adapter.CURRENT_PACKET.get("conditional_retry_focus_factors") or [],
+                max_request_tokens=EVIDENCE_BATCH_MAX_PROMPT_TOKENS,
+                batch_completion_tokens=EVIDENCE_BATCH_COMPLETION_TOKENS,
+                synthesis_completion_tokens=8192,
+                batch_prompt_builder=build_evidence_batch_prompt,
+                synthesis_prompt_builder=build_synthesis_prompt,
+                messages_builder=build_text_only_messages,
+            )
+        except Exception as exc:
+            preflight = {
+                "schema_version": "nim-exact-token-preflight-v1",
+                "status": "failed_closed",
+                "error_type": type(exc).__name__,
+                "error": str(exc)[:500],
+                "nim_requests_made": 0,
+            }
+        write_json(args.output.parent/"nim-exact-token-preflight.json", preflight)
+        if preflight.get("status") != "passed":
+            raise ValueError(
+                "Exact model-tokenizer preflight failed closed; no NIM request was made. "
+                + str(preflight.get("error") or preflight.get("violations") or "Unknown preflight failure.")
+            )
+
         batches_path = args.output.parent/"evidence-prepartition-batches.json"
         write_json(batches_path, batches)
         partition_audit = {
@@ -698,8 +760,11 @@ def main():
             "batches_path": str(batches_path),
             "batch_count": len(batches),
             "atom_count": sum(len(batch.get("atoms") or []) for batch in batches),
-            "max_prompt_tokens": 180_000,
-            "reserved_prompt_tokens": 30_000,
+            "max_prompt_tokens": max_prompt_tokens,
+            "reserved_prompt_tokens": EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS,
+            "completion_tokens_per_batch": EVIDENCE_BATCH_COMPLETION_TOKENS,
+            "configured_total_request_ceiling": EVIDENCE_BATCH_MAX_PROMPT_TOKENS,
+            "exact_token_preflight": preflight,
             "reconstruction_verified": True,
             "nim_requests_made": 0,
             "image_payloads_sent": False,
