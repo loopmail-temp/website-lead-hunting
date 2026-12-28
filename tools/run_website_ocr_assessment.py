@@ -338,6 +338,7 @@ def main():
     p.add_argument("--evaluator-root",type=Path,default=Path("evaluator-v25"))
     p.add_argument("--replicates",type=int,default=3)
     p.add_argument("--diagnostic-only",action="store_true",help="Run one live replicate for evidence diagnostics only; never emit a score or verdict.")
+    p.add_argument("--capture-audit-only",action="store_true",help="Capture and build the complete evidence packet, report raw and losslessly deduplicated sizes, and exit without making any NIM request.")
     p.add_argument("--url",required=True,help="Public website URL to capture and assess.")
     p.add_argument("--business",default="",help="Optional business/site label.")
     p.add_argument("--location",default="",help="Optional location context.")
@@ -346,10 +347,12 @@ def main():
     p.add_argument("--navigation-review",type=Path,default=None,
                    help="Optional independently reviewed nested-mobile-navigation evidence JSON.")
     args=p.parse_args()
+    if args.capture_audit_only and args.replicates != 1:
+        raise SystemExit("--capture-audit-only requires exactly one capture (set --replicates 1).")
     if args.diagnostic_only:
         if args.replicates != 1:
             raise SystemExit("--diagnostic-only requires exactly one replicate.")
-    elif args.replicates != 3:
+    elif not args.capture_audit_only and args.replicates != 3:
         raise SystemExit("Scored assessments require exactly three independent baseline replicates; use --diagnostic-only with one replicate for an unscored diagnostic.")
     from nine_site_twelve_view_adapter import safe_http_url, capture_site
     requested_url=safe_http_url(args.url)
@@ -375,7 +378,8 @@ def main():
     )
     if ASSESSMENT_VERSION!="fixed-factors-v25": raise SystemExit("Unexpected scoring contract: "+ASSESSMENT_VERSION)
     nim_api_key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
-    if not nim_api_key: raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
+    if not args.capture_audit_only and not nim_api_key:
+        raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
     original_visual_questions={factor_name:list(value) for factor_name,value in v10.CUE_QUESTIONS.items()}
     v9.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v9.cue_factor_severities=ocr_rubric.cue_factor_severities; v9.make_cue_prompt=ocr_rubric.make_cue_prompt
     v10.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v10.cue_factor_severities=ocr_rubric.cue_factor_severities; v10.make_cue_prompt=ocr_rubric.make_cue_prompt
@@ -643,16 +647,37 @@ def main():
     adapter.CURRENT_PACKET["capture_view_inventory"]=list(VIEWS)
     # Evidence is attached after the initial install/compaction; bound the final
     # packet only after every factor bridge and diagnostic object has been added.
-    raw_evidence_size_audit=adapter.evidence_size_audit(adapter.CURRENT_PACKET)
+    raw_evidence_size_audit=adapter.evidence_size_audit(packet)
     print(json.dumps({"event":"evidence_packet_pre_dedup_size_audit",
         **raw_evidence_size_audit},ensure_ascii=False),flush=True)
-    adapter.CURRENT_PACKET=adapter.compact_evidence_packet(adapter.CURRENT_PACKET)
+    adapter.CURRENT_RAW_PACKET=packet
+    adapter.CURRENT_PACKET=adapter.compact_evidence_packet(packet)
     adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
-    print(json.dumps({"event":"evidence_packet_lossless_deduplication_complete",
-        "deduplicated_prompt_packet_chars":len(adapter.CURRENT_EVIDENCE_TEXT),
+    deduplicated_size_audit=adapter.evidence_size_audit(adapter.CURRENT_PACKET)
+    size_report={
+        "raw_packet":raw_evidence_size_audit,
+        "losslessly_deduplicated_packet":deduplicated_size_audit,
+        "raw_packet_chars":raw_evidence_size_audit["total_chars"],
+        "deduplicated_packet_chars":len(adapter.CURRENT_EVIDENCE_TEXT),
+        "deduplication_reduction_chars":raw_evidence_size_audit["total_chars"]-len(adapter.CURRENT_EVIDENCE_TEXT),
         "canonical_reference_count":len(adapter.CURRENT_PACKET.get("$canonical_evidence_objects") or {}),
-        "views":len(adapter.CURRENT_PACKET.get("views") or {}),
-        "view_inventory":adapter.CURRENT_PACKET.get("capture_view_inventory") or []}),flush=True)
+        "view_inventory":adapter.CURRENT_PACKET.get("capture_view_inventory") or [],
+        "screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False,
+    }
+    write_json(args.output.parent/"evidence-size-audit.json",size_report)
+    print(json.dumps({"event":"evidence_packet_lossless_deduplication_complete",
+        **{key:value for key,value in size_report.items() if key not in {"raw_packet","losslessly_deduplicated_packet"}}},
+        ensure_ascii=False),flush=True)
+    if args.capture_audit_only:
+        write_json(args.output.parent/"evidence-prompt-compact.json",adapter.CURRENT_PACKET)
+        print(json.dumps({"event":"capture_audit_only_complete","nim_requests_made":0,
+            "raw_packet_chars":size_report["raw_packet_chars"],
+            "deduplicated_packet_chars":size_report["deduplicated_packet_chars"],
+            "views":len(size_report["view_inventory"]),"audit_file":str(args.output.parent/"evidence-size-audit.json")},
+            ensure_ascii=False),flush=True)
+        return 0
+    if not nim_api_key:
+        raise SystemExit("NVIDIA_API_KEY secret is unavailable; capture audit completed without a NIM request.")
     adapter._cue_prompt=v10_text_only_prompt
     NIM_EVIDENCE_DELIVERY_AUDIT=[]
     current_replicate=0
