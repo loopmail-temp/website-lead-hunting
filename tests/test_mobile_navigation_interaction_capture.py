@@ -1,25 +1,56 @@
 from __future__ import annotations
 
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
 
-from playwright.async_api import async_playwright
+from playwright.async_api import Error as PlaywrightError, async_playwright
 
 from mobile_navigation_interaction_capture import capture_mobile_navigation_interaction
 
 
 class MobileNavigationInteractionCaptureTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.playwright = await async_playwright().start()
-        self.browser = await self.playwright.chromium.launch(headless=True)
-        self.context = await self.browser.new_context(viewport={"width":390,"height":844}, is_mobile=True, has_touch=True)
+        self.playwright = None
+        self.browser = None
+        self.context = None
+        self.page = None
+
+        # GitHub-hosted runners can occasionally close Chromium during startup.
+        # Retry only browser launch; test assertions and capture operations remain
+        # strict so a real browser/test failure is never converted into a pass.
+        last_error = None
+        for attempt in range(2):
+            self.playwright = await async_playwright().start()
+            try:
+                self.browser = await self.playwright.chromium.launch(headless=True)
+                break
+            except PlaywrightError as error:
+                last_error = error
+                await self.playwright.stop()
+                self.playwright = None
+                if attempt == 0:
+                    await asyncio.sleep(1)
+        if self.browser is None:
+            raise last_error or RuntimeError("Chromium failed to launch.")
+
+        self.context = await self.browser.new_context(
+            viewport={"width":390,"height":844}, is_mobile=True, has_touch=True
+        )
         self.page = await self.context.new_page()
 
     async def asyncTearDown(self):
-        await self.context.close()
-        await self.browser.close()
-        await self.playwright.stop()
+        try:
+            if self.context is not None:
+                await self.context.close()
+        finally:
+            try:
+                if self.browser is not None:
+                    await self.browser.close()
+            finally:
+                if self.playwright is not None:
+                    await self.playwright.stop()
 
     async def test_captures_collapsed_expanded_and_nested_submenu_states(self):
         await self.page.set_content("""
