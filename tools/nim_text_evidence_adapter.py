@@ -218,7 +218,8 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         for(const current of ancestors.reverse()){
           const st=getComputedStyle(current), color=parseColor(st.backgroundColor);
           const hasImage=st.backgroundImage&&st.backgroundImage!=='none';
-          if(hasImage) imageBackground=true;\n          if(Number(st.opacity)<0.999) opacityUnresolved=true;
+          if(hasImage) imageBackground=true;
+          if(Number(st.opacity)<0.999) opacityUnresolved=true;
           if(color&&color.alpha>0){
             composite=composite.map((under,i)=>Math.round(color.rgb[i]*color.alpha+under*(1-color.alpha)));
           }
@@ -228,8 +229,12 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         const rgb='rgb('+composite.join(', ')+')';
         return {color:rgb,trace:chain.slice(-8),status:imageBackground?'image_background_unresolved':opacityUnresolved?'ancestor_opacity_unresolved':'solid_background_chain_composited'};
       };
-      const contrastRatio = (fg,bg) => {const a=luminance(fg),b=luminance(bg);if(a===null||b===null)return null;
-        return Math.round(((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05))*100)/100; };
+      const lumRgb = rgb => {const c=rgb.map(v=>{v/=255;return v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4)});
+        return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];};
+      const contrastRatio = (fg,bg) => {const f=parseColor(fg),b=parseColor(bg);if(!f||!b)return null;
+        const blended=f.rgb.map((v,i)=>Math.round(v*f.alpha+b.rgb[i]*(1-f.alpha)));
+        const a=lumRgb(blended),z=lumRgb(b.rgb);
+        return Math.round(((Math.max(a,z)+0.05)/(Math.min(a,z)+0.05))*100)/100; };
       const style = el => {const s=getComputedStyle(el);const bg=effectiveBackground(el);return {
         fontSize:s.fontSize,fontFamily:s.fontFamily,fontWeight:s.fontWeight,lineHeight:s.lineHeight,
         letterSpacing:s.letterSpacing,textTransform:s.textTransform,textDecoration:s.textDecorationLine,
