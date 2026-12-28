@@ -641,10 +641,14 @@ def main():
     adapter.CURRENT_PACKET["capture_view_inventory"]=list(VIEWS)
     # Evidence is attached after the initial install/compaction; bound the final
     # packet only after every factor bridge and diagnostic object has been added.
+    raw_evidence_size_audit=adapter.evidence_size_audit(adapter.CURRENT_PACKET)
+    print(json.dumps({"event":"evidence_packet_pre_dedup_size_audit",
+        **raw_evidence_size_audit},ensure_ascii=False),flush=True)
     adapter.CURRENT_PACKET=adapter.compact_evidence_packet(adapter.CURRENT_PACKET)
     adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
     print(json.dumps({"event":"evidence_packet_lossless_deduplication_complete",
         "deduplicated_prompt_packet_chars":len(adapter.CURRENT_EVIDENCE_TEXT),
+        "canonical_reference_count":len(adapter.CURRENT_PACKET.get("$canonical_evidence_objects") or {}),
         "views":len(adapter.CURRENT_PACKET.get("views") or {}),
         "view_inventory":adapter.CURRENT_PACKET.get("capture_view_inventory") or []}),flush=True)
     adapter._cue_prompt=v10_text_only_prompt
