@@ -12,19 +12,21 @@ permissions:
 jobs:
   offline-tests:
     runs-on: ubuntu-latest
+    env:
+      # Deliberately empty: this suite must never be able to call NVIDIA NIM.
+      NVIDIA_NIM_API_KEY: ""
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install local test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest-socket
+          python -m playwright install --with-deps chromium
       - name: Compile assessment runtime without network access
         run: python -m py_compile tools/nim_token_aware_pipeline.py tools/nim_text_evidence_adapter.py tools/run_website_ocr_assessment.py tools/evidence_reduction_experiment.py tools/evidence_value_refinement.py tools/phase1_capture_diagnostics.py tools/evidence_cue_sufficiency_audit.py
-      - name: Run offline partition, reconstruction, synthesis, and bounded-output tests
-        run: python -m unittest discover -s tests -p "test_nim_token_aware_pipeline.py" -v
-      - name: Run offline truncated-response and JSON-recovery tests
-        run: python -m unittest discover -s tests -p "test_nim_json_recovery.py" -v
-      - name: Run offline factor-oriented evidence reduction tests
-        run: python -m unittest discover -s tests -p "test_evidence_reduction_experiment.py" -v
-
-      - name: Run offline value-level evidence refinement tests
-        run: python -m unittest discover -s tests -p "test_evidence_value_refinement.py" -v
+      - name: Run complete offline Python test suite with outbound networking disabled
+        run: |
+          pytest -q tests/ --disable-socket --allow-hosts=localhost,127.0.0.1,::1
