@@ -1578,8 +1578,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         usages = []
         models = []
         # Smaller input partitions keep extraction output bounded as well.
-        max_prompt_tokens = 60_000
-        reserved_prompt_tokens = 15_000
+        max_prompt_tokens = 75_000
+        reserved_prompt_tokens = 30_000
 
         def record_usage(payload, request_kind, batch_index=None):
             usage = payload.get("usage") or {}
