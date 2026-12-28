@@ -969,7 +969,7 @@ def reconcile_design_freshness_consistency(cue_answers: dict, justification: str
 
 
 def _deduplicate_prompt_evidence(value, path="$", seen=None, canonical_objects=None):
-    """Replace exact repeated structures with stable canonical IDs and source paths."""
+    """Replace exact repeats with stable IDs; keep canonical payloads JSON-encoded to avoid alias cycles."""
     if seen is None:
         seen = {}
     if canonical_objects is None:
