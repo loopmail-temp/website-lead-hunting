@@ -94,16 +94,32 @@ def partition_evidence_packet(packet: dict, max_tokens: int = 160_000,
     if not atoms:
         atoms = [{"path": [], "value": {}}]
 
-    # Dependency groups describe relationships; they are not indivisible payloads.
-    # Large canonical objects can therefore span batches. Each batch carries the
-    # group IDs represented in that batch, while every source atom is emitted once.
+
+    # Canonical evidence references and their canonical values must be present
+    # in the same stateless model request. Aggregate every atom with the same
+    # dependency_group into one indivisible packing unit, even when the source
+    # reference and registry value occur far apart in the original packet.
+    units: list[dict] = []
+    grouped_units: dict[str, dict] = {}
+    for atom in atoms:
+        group = atom.get("dependency_group")
+        if group:
+            unit = grouped_units.get(group)
+            if unit is None:
+                unit = {"dependency_group": group, "atoms": []}
+                grouped_units[group] = unit
+                units.append(unit)
+            unit["atoms"].append(atom)
+        else:
+            units.append({"dependency_group": None, "atoms": [atom]})
+
     # Track serialized batch size incrementally. Re-serializing the entire growing
     # batch for every atom is quadratic and becomes prohibitively expensive for
     # large OCR/DOM packets containing hundreds of thousands of atoms.
     fixed_bytes = len((
         '{"schema_version":"' + SCHEMA_VERSION +
         '","dependency_groups":['
-    ).encode("utf-8")) + len('],"atoms":[]}'.encode("utf-8"))
+    ).encode("utf-8")) + len('],"atoms":[]} '.strip().encode("utf-8"))
     batches: list[list[dict]] = []
     current: list[dict] = []
     current_atom_bytes = 0
@@ -113,35 +129,49 @@ def partition_evidence_packet(packet: dict, max_tokens: int = 160_000,
     def atom_cost(atom: dict) -> int:
         return len(_json(atom).encode("utf-8"))
 
-    def group_addition_cost(group: str, existing: set[str]) -> int:
-        if not group or group in existing:
-            return 0
-        return len(_json(group).encode("utf-8")) + (1 if existing else 0)
+    for unit in units:
+        unit_atoms = unit["atoms"]
+        group = unit.get("dependency_group")
+        unit_atom_bytes = sum(atom_cost(atom) for atom in unit_atoms)
+        if len(unit_atoms) > 1:
+            unit_atom_bytes += len(unit_atoms) - 1
+        unit_group_bytes = (
+            len(_json(group).encode("utf-8")) + (1 if current_groups else 0)
+            if group and group not in current_groups else 0
+        )
 
-    for atom in atoms:
-        atom_bytes = atom_cost(atom)
-        group = atom.get("dependency_group")
-        extra_group_bytes = group_addition_cost(group, current_groups) if group else 0
-        candidate_atom_bytes = current_atom_bytes + atom_bytes + (1 if current else 0)
-        candidate_group_bytes = current_group_bytes + extra_group_bytes
+        candidate_atom_bytes = current_atom_bytes + unit_atom_bytes + (1 if current else 0)
+        candidate_group_bytes = current_group_bytes + unit_group_bytes
         candidate_bytes = fixed_bytes + candidate_atom_bytes + candidate_group_bytes
         candidate_tokens = max(1, math.ceil(candidate_bytes * 1.15))
         if candidate_tokens <= available:
-            current.append(atom)
+            current.extend(unit_atoms)
             current_atom_bytes = candidate_atom_bytes
             current_group_bytes = candidate_group_bytes
             if group:
                 current_groups.add(group)
             continue
+
         if not current:
+            if group:
+                raise ValueError(
+                    f"Canonical evidence dependency group {group} exceeds the available "
+                    "per-request token budget; refusing to split its references from its value."
+                )
             raise ValueError("A single evidence atom exceeds the available token budget.")
+
         batches.append(current)
-        current = [atom]
-        current_atom_bytes = atom_bytes
+        current = list(unit_atoms)
+        current_atom_bytes = unit_atom_bytes - (len(unit_atoms) - 1 if len(unit_atoms) > 1 else 0)
         current_group_bytes = len(_json(group).encode("utf-8")) if group else 0
         current_groups = {group} if group else set()
         single_bytes = fixed_bytes + current_atom_bytes + current_group_bytes
         if max(1, math.ceil(single_bytes * 1.15)) > available:
+            if group:
+                raise ValueError(
+                    f"Canonical evidence dependency group {group} exceeds the available "
+                    "per-request token budget; refusing to split its references from its value."
+                )
             raise ValueError("A single evidence atom exceeds the available token budget.")
     if current:
         batches.append(current)
