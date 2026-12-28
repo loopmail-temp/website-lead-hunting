@@ -968,41 +968,115 @@ def reconcile_design_freshness_consistency(cue_answers: dict, justification: str
 
 
 
-def _deduplicate_prompt_evidence(value, path="$", seen=None):
-    """Replace exact repeated objects with lossless references to their first occurrence.
-
-    Array positions and named view records are preserved. A reference points to the
-    first canonical JSON path; no unique values are shortened or discarded.
-    """
+def _deduplicate_prompt_evidence(value, path="$", seen=None, canonical_objects=None):
+    """Replace exact repeated structures with stable canonical IDs and source paths."""
     if seen is None:
         seen = {}
+    if canonical_objects is None:
+        canonical_objects = {}
     if isinstance(value, (dict, list)):
         is_named_view_record = path.startswith("$.views.") and path.count(".") == 2
         is_named_dom_record = path.startswith("$.browser_dom_ground_truth.") and path.count(".") == 2
-        is_named_device_record = (
-            path in {"$.capture_metadata.desktop", "$.capture_metadata.mobile"}
-        )
+        is_named_device_record = path in {"$.capture_metadata.desktop", "$.capture_metadata.mobile"}
         serialized = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         if not (is_named_view_record or is_named_dom_record or is_named_device_record) and len(serialized) >= 64:
             digest = __import__("hashlib").sha256(serialized.encode("utf-8")).hexdigest()
+            canonical_id = "ev_" + digest[:24]
             canonical_path = seen.get(digest)
             if canonical_path is not None:
-                return {"$evidence_ref": canonical_path}
+                return {"$evidence_ref": canonical_id, "$occurrence_path": path,
+                        "$canonical_path": canonical_path}
             seen[digest] = path
+            canonical_objects[canonical_id] = {
+                "canonical_path": path,
+                "sha256": digest,
+                "value": None,
+            }
+            if isinstance(value, dict):
+                transformed = {
+                    key: _deduplicate_prompt_evidence(item, f"{path}.{key}", seen, canonical_objects)
+                    for key, item in value.items()
+                }
+            else:
+                transformed = [
+                    _deduplicate_prompt_evidence(item, f"{path}[{index}]", seen, canonical_objects)
+                    for index, item in enumerate(value)
+                ]
+            canonical_objects[canonical_id]["value"] = transformed
+            return transformed
         if isinstance(value, dict):
             return {
-                key: _deduplicate_prompt_evidence(item, f"{path}.{key}", seen)
+                key: _deduplicate_prompt_evidence(item, f"{path}.{key}", seen, canonical_objects)
                 for key, item in value.items()
             }
         return [
-            _deduplicate_prompt_evidence(item, f"{path}[{index}]", seen)
+            _deduplicate_prompt_evidence(item, f"{path}[{index}]", seen, canonical_objects)
             for index, item in enumerate(value)
         ]
     return value
 
 
+def resolve_evidence_references(packet: dict) -> dict:
+    """Deterministically reconstruct a compact packet without losing occurrence paths."""
+    envelope = dict(packet or {})
+    registry = envelope.pop("$canonical_evidence_objects", {})
+    envelope.pop("$evidence_reference_format", None)
+
+    def resolve(value, stack=()):
+        if isinstance(value, dict) and "$evidence_ref" in value:
+            canonical_id = value["$evidence_ref"]
+            if canonical_id in stack:
+                raise ValueError(f"Cyclic canonical evidence reference: {canonical_id}")
+            record = registry.get(canonical_id)
+            if not isinstance(record, dict) or "value" not in record:
+                raise ValueError(f"Unresolved canonical evidence reference: {canonical_id}")
+            return resolve(record["value"], stack + (canonical_id,))
+        if isinstance(value, dict):
+            return {key: resolve(item, stack) for key, item in value.items()}
+        if isinstance(value, list):
+            return [resolve(item, stack) for item in value]
+        return value
+
+    return resolve(envelope)
+
+
+def evidence_size_audit(packet: dict) -> dict:
+    """Report serialized character/byte sizes and exact repeated structures by source path."""
+    field_sizes = {}
+    seen = {}
+    repeated = []
+    def walk(value, path="$"):
+        encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if isinstance(value, (dict, list)) and len(encoded) >= 64:
+            digest = __import__("hashlib").sha256(encoded.encode("utf-8")).hexdigest()
+            if digest in seen:
+                repeated.append({"canonical_path": seen[digest], "duplicate_path": path,
+                                 "characters": len(encoded), "utf8_bytes": len(encoded.encode("utf-8")),
+                                 "sha256": digest})
+            else:
+                seen[digest] = path
+        if isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, f"{path}.{key}")
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                walk(item, f"{path}[{index}]")
+    for key, value in (packet or {}).items():
+        encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        field_sizes[key] = {"characters": len(encoded), "utf8_bytes": len(encoded.encode("utf-8"))}
+        walk(value, f"$.{key}")
+    return {
+        "total_characters": len(json.dumps(packet or {}, ensure_ascii=False, separators=(",", ":"))),
+        "total_utf8_bytes": len(json.dumps(packet or {}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")),
+        "top_level_fields": field_sizes,
+        "exact_repeated_structures": repeated,
+        "exact_repeat_count": len(repeated),
+        "exact_repeat_characters": sum(item["characters"] for item in repeated),
+    }
+
+
 def compact_evidence_packet(packet: dict) -> dict:
-    """Preserve all evidence and replace only exact repeated structures with references."""
+    """Preserve every value and location; replace only exact repeats with canonical references."""
     prompt_packet = dict(packet or {})
     prompt_packet["screenshots_sent_to_nim"] = False
     prompt_packet["image_payloads_sent_to_nim"] = False
@@ -1010,11 +1084,15 @@ def compact_evidence_packet(packet: dict) -> dict:
     prompt_packet["capture_view_inventory"] = (
         prompt_packet.get("capture_view_inventory") or list(views)
     )
-    return _deduplicate_prompt_evidence(prompt_packet)
+    canonical_objects = {}
+    compacted = _deduplicate_prompt_evidence(prompt_packet, canonical_objects=canonical_objects)
+    compacted["$evidence_reference_format"] = "canonical-evidence-v1"
+    compacted["$canonical_evidence_objects"] = canonical_objects
+    return compacted
 
 
 def compact_card_evidence_text() -> str:
-    """Lossless view/DOM evidence projection for the focused card-density follow-up."""
+    """Lossless view/DOM evidence projection with stable canonical reference IDs."""
     packet = CURRENT_RAW_PACKET or CURRENT_PACKET
     evidence = {
         "candidate_id": packet.get("candidate_id"),
@@ -1022,10 +1100,13 @@ def compact_card_evidence_text() -> str:
         "views": packet.get("views") or {},
         "browser_dom_ground_truth": packet.get("browser_dom_ground_truth") or {},
     }
-    deduplicated = _deduplicate_prompt_evidence(evidence)
+    deduplicated = compact_evidence_packet(evidence)
     return (
-        "LOSSLESS EVIDENCE REFERENCES: Resolve each {\"$evidence_ref\": \"JSON_PATH\"} "
-        "against this same evidence object. References preserve repeated evidence and array positions.\n"
+        "CANONICAL EVIDENCE FORMAT v1: A repeated structure is represented by "
+        "{\"$evidence_ref\":\"ev_<sha256-prefix>\",\"$occurrence_path\":\"...\","
+        "\"$canonical_path\":\"...\"}. Resolve IDs only through the "
+        "$canonical_evidence_objects table. Each table record contains canonical_path, "
+        "sha256, and value. Preserve occurrence_path as provenance.\n"
         + json.dumps(deduplicated, ensure_ascii=False, separators=(",", ":"))
     )
 
