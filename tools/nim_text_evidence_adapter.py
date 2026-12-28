@@ -976,9 +976,9 @@ def _bounded_prompt_value(value, depth: int = 0):
         return {str(key)[:100]: _bounded_prompt_value(item, depth + 1)
                 for key, item in list(value.items())[:36]}
     if isinstance(value, (list, tuple)):
-        return [_bounded_prompt_value(item, depth + 1) for item in list(value)[:12]]
+        return [_bounded_prompt_value(item, depth + 1) for item in list(value)[:8]]
     if isinstance(value, str):
-        return value[:600]
+        return value[:320]
     if isinstance(value, (int, float, bool)) or value is None:
         return value
     return str(value)[:240]
@@ -1040,7 +1040,7 @@ def compact_evidence_packet(packet: dict) -> dict:
             "ocr_text": str(view.get("ocr_text") or "")[:1200],
             "ocr_word_count": view.get("ocr_word_count"),
             "ocr_mean_confidence": view.get("ocr_mean_confidence"),
-            "ocr_words": selected[:16],
+            "ocr_words": selected[:8],
             "regional_crop_count": view.get("regional_crop_count", 0),
             "regional_crops": regional_crops,
             "typography": {key: typography.get(key) for key in (
@@ -1060,12 +1060,12 @@ def compact_evidence_packet(packet: dict) -> dict:
         item["footer_text"] = str(snapshot.get("footer_text") or "")[:900]
         item["text_blocks"] = [
             {key: block.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "lineHeight", "fontWeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "padding", "margin", "clientWidth")}
-            for block in (snapshot.get("text_blocks") or [])[:18] if isinstance(block, dict)]
+            for block in (snapshot.get("text_blocks") or [])[:8] if isinstance(block, dict)]
         for key in ("image_count", "loaded_image_count", "failed_image_count"):
             item[key] = snapshot.get(key)
         item["headings"] = [
             {key: heading.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "fontWeight", "lineHeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "parentStyle")}
-            for heading in (snapshot.get("headings") or [])[:14] if isinstance(heading, dict)]
+            for heading in (snapshot.get("headings") or [])[:8] if isinstance(heading, dict)]
         item["navs"] = [
             {"text": nav.get("text"), "box": nav.get("box"), "fontFamily":nav.get("fontFamily"), "fontSize":nav.get("fontSize"), "color":nav.get("color"), "background":nav.get("background"), "border":nav.get("border"), "borderRadius":nav.get("borderRadius"), "boxShadow":nav.get("boxShadow"),
              "links": [{"text": link.get("text"), "box": link.get("box")}
@@ -1073,16 +1073,16 @@ def compact_evidence_packet(packet: dict) -> dict:
             for nav in (snapshot.get("navs") or [])[:4] if isinstance(nav, dict)]
         item["links"] = [
             {key: link.get(key) for key in ("tag", "text", "type", "box", "fontSize", "fontFamily", "fontWeight", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "padding", "cursor", "disabled", "ariaExpanded")}
-            for link in (snapshot.get("links") or [])[:18] if isinstance(link, dict)]
+            for link in (snapshot.get("links") or [])[:10] if isinstance(link, dict)]
         item["images"] = [
             {key: image.get(key) for key in ("alt", "src", "naturalWidth", "naturalHeight", "rendered", "objectFit", "loading", "complete")}
-            for image in (snapshot.get("images") or [])[:16] if isinstance(image, dict)]
+            for image in (snapshot.get("images") or [])[:8] if isinstance(image, dict)]
         item["css_background_images"] = [
             {key: bg.get(key) for key in ("tag", "className", "backgroundSize", "box")}
             for bg in (snapshot.get("css_background_images") or [])[:18] if isinstance(bg, dict)]
         item["sections"] = [
             {key: section.get(key) for key in ("tag", "id", "className", "text", "box", "fontSize", "fontFamily", "color", "background", "border", "borderRadius", "boxShadow", "padding", "margin")}
-            for section in (snapshot.get("sections") or [])[:12] if isinstance(section, dict)]
+            for section in (snapshot.get("sections") or [])[:8] if isinstance(section, dict)]
         item["videos"] = [
             {key: video.get(key) for key in ("box", "width", "height", "hasSource")}
             for video in (snapshot.get("videos") or [])[:6] if isinstance(video, dict)]
