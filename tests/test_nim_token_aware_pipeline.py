@@ -132,6 +132,22 @@ class TokenAwarePipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate|Overlapping"):
             reconstruct_evidence_packet(corrupt)
 
+    def test_hash_mismatch_reports_exact_source_path_and_values(self):
+        packet = {"views": {"desktop_top": {"ocr_text": "original captured text"}}}
+        batches = partition_evidence_packet(packet, max_tokens=1200, reserved_tokens=200)
+        corrupted = copy.deepcopy(batches)
+        atom = next(
+            atom for batch in corrupted for atom in batch["atoms"]
+            if atom["path"] == ["views", "desktop_top", "ocr_text"]
+        )
+        atom["value"] = "altered reconstructed text"
+        with self.assertRaisesRegex(ValueError, "first_difference") as raised:
+            reconstruct_evidence_packet(corrupted, source_packet=packet)
+        message = str(raised.exception)
+        self.assertIn('"path":["views","desktop_top","ocr_text"]', message)
+        self.assertIn("original captured text", message)
+        self.assertIn("altered reconstructed text", message)
+
     def test_synthesis_requires_exact_cue_coverage_and_evidence(self):
         ids = ["hero_presence", "mobile_layout"]
         valid = {"cue_answers": {"hero_presence": "yes", "mobile_layout": "not_visible"},
