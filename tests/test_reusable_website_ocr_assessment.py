@@ -30,7 +30,7 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
 
     def test_runner_delivers_complete_factor_bridge_to_each_text_only_nim_request(self):
         source = RUNNER.read_text(encoding="utf-8")
-        self.assertIn('adapter.CURRENT_PACKET["factor_evidence_bridge"]=factor_evidence_bridge', source)
+        self.assertIn('target_packet["factor_evidence_bridge"]=factor_evidence_bridge', source)
         self.assertIn("bridge_serialized in str(prompt)", source)
         self.assertIn("adapter.CURRENT_EVIDENCE_TEXT in str(prompt)", source)
         self.assertIn("NIM request blocked: complete factor_evidence_bridge", source)
