@@ -973,7 +973,7 @@ def _bounded_prompt_value(value, depth: int = 0):
     if isinstance(value, (list, tuple)):
         return [_bounded_prompt_value(item, depth + 1) for item in list(value)[:12]]
     if isinstance(value, str):
-        return value[:1200]
+        return value[:600]
     if isinstance(value, (int, float, bool)) or value is None:
         return value
     return str(value)[:240]
