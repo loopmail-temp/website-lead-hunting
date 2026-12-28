@@ -686,8 +686,8 @@ def main():
     original_post_text=adapter._post_text
     def audited_text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None,
                                request_kind="primary_assessment"):
-        # Each evidence-analysis request carries a bounded partition. The complete
-        # factor bridge and every reference to it are kept together by the partitioner.
+        # Every analysis call carries one bounded partition. The canonical factor
+        # bridge and its references are kept together by the partitioner.
         resolved_packet=adapter.resolve_evidence_references(adapter.CURRENT_PACKET)
         bridge=resolved_packet.get("factor_evidence_bridge") or {}
         bridge_serialized=json.dumps(bridge,ensure_ascii=False,separators=(",",":"))
@@ -1273,6 +1273,7 @@ def main():
                     "replicate":replicate,
                     "batch_index":subcall.get("batch_index"),
                     "evidence_delivery_audit":response.get("evidence_delivery_audit"),
+            "multicall_audit":response.get("multicall_audit"),
                 })
         else:
             REQUEST_LOG.append({"request_number":replicate,"status":"success","returned_model":response.get("model"),
@@ -1304,7 +1305,6 @@ def main():
             "design_freshness_reconciliation":response.get("design_freshness_reconciliation") or {},
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
             "evidence_delivery_audit":response.get("evidence_delivery_audit"),
-            "multicall_audit":response.get("multicall_audit"),
             "focused_factor_recheck":response.get("focused_factor_recheck"),
             "hero_evidence_validation":response.get("hero_evidence_validation"),
             "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
