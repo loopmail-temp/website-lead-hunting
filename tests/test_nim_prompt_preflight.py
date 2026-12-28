@@ -21,6 +21,8 @@ class FakeTokenizer:
     def apply_chat_template(self, messages, **kwargs):
         self.calls.append((messages, kwargs))
         content = "".join(message["content"] for message in messages)
+        if kwargs.get("tokenize") is False:
+            return "<|im_start|>system\\n" + messages[0]["content"] + "<|im_end|>\\n<|im_start|>user\\n" + messages[1]["content"] + "<|im_end|>\\n<|im_start|>assistant\\n<think></think>"
         return list(range(self.fixed_tokens + len(content)))
 
 
@@ -38,6 +40,17 @@ def builders():
 
 
 class ExactPromptPreflightTests(unittest.TestCase):
+    def test_chat_template_must_render_all_message_content(self):
+        class IncompleteTemplateTokenizer(FakeTokenizer):
+            def apply_chat_template(self, messages, **kwargs):
+                if kwargs.get("tokenize") is False:
+                    return "<|im_start|>assistant\\n<think></think>"
+                return [1, 2]
+        messages = [{"role": "system", "content": "SYSTEM BODY"},
+                    {"role": "user", "content": "USER BODY"}]
+        with self.assertRaisesRegex(ValueError, "omitted system/user message content"):
+            count_chat_template_tokens(IncompleteTemplateTokenizer(), messages)
+
     def test_chat_template_count_includes_system_user_and_template_tokens(self):
         tokenizer = FakeTokenizer(fixed_tokens=17)
         messages = [{"role": "system", "content": "SYS"},
@@ -45,6 +58,9 @@ class ExactPromptPreflightTests(unittest.TestCase):
         count = count_chat_template_tokens(tokenizer, messages)
         self.assertEqual(count, 17 + len("SYSUSER"))
         self.assertEqual(tokenizer.calls[0][1], {
+            "tokenize": False, "add_generation_prompt": True, "enable_thinking": False
+        })
+        self.assertEqual(tokenizer.calls[1][1], {
             "tokenize": True, "add_generation_prompt": True, "enable_thinking": False
         })
 
