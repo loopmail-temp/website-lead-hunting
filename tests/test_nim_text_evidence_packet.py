@@ -56,8 +56,10 @@ def test_compaction_preserves_all_twelve_view_ids_with_bounded_ocr_payload():
     assert tuple(packet["views"]) == view_ids
     assert packet["capture_view_inventory"] == list(view_ids)
     assert all(len(view["ocr_text"]) <= 2200 for view in packet["views"].values())
-    assert all(len(view["regional_crops"][0]["ocr_text"]) <= 300
-               for view in packet["views"].values())
+    assert packet["views"]["desktop_top"]["regional_crops"][0]["ocr_text"] == "regional evidence " * 100
+    assert all(packet["views"][name]["regional_crops"] == {
+        "$evidence_ref": "$.views.desktop_top.regional_crops"
+    } for name in view_ids[1:])
     assert packet["image_payloads_sent_to_nim"] is False
 
 
