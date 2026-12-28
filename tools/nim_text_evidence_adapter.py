@@ -934,15 +934,19 @@ def reconcile_design_freshness_consistency(cue_answers: dict, justification: str
                                            design_ids: list[str]) -> dict:
     """Flag contradictory dated-cue and narrative claims without choosing a side."""
     model_reconciliation = model_reconciliation if isinstance(model_reconciliation, dict) else {}
-    dated_positive = [cue_id for cue_id in design_ids if cue_answers.get(cue_id) == "yes"
-                       and (cue_id.startswith(("dated_", "legacy_", "overall_visual_age"))\n                            or "multiple_areas_dated" in cue_id)]
-    narrative = str(justification or "")
-    says_no_dated = bool(re.search(
-        r"\b(no dated (?:design|visual|style|pattern)|dated design is not established|no evidence of a dated|not dated)\\b",
-        narrative, re.I))
-    says_dated = bool(re.search(
-        r"\b(dated (?:design|visual identity|style|patterns?) is (?:clearly )?(?:present|established)|clearly dated|pervasive dated)\\b",
-        narrative, re.I))
+    dated_positive = [cue_id for cue_id in design_ids
+                      if cue_answers.get(cue_id) == "yes"
+                      and (cue_id.startswith(("dated_", "legacy_", "overall_visual_age"))
+                           or "multiple_areas_dated" in cue_id)]
+    narrative = str(justification or "").casefold()
+    says_no_dated = any(phrase in narrative for phrase in (
+        "no dated design", "no dated visual", "no dated style",
+        "no dated pattern", "dated design is not established",
+        "no evidence of a dated", "not dated"))
+    says_dated = any(phrase in narrative for phrase in (
+        "dated design is present", "dated design is clearly present",
+        "dated visual identity is established", "dated style is present",
+        "dated patterns are present", "clearly dated", "pervasive dated"))
     conflict = bool((dated_positive and says_no_dated) or (not dated_positive and says_dated))
     status = ("structured_narrative_conflict" if conflict else
               str(model_reconciliation.get("status") or
