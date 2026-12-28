@@ -937,10 +937,10 @@ def reconcile_design_freshness_consistency(cue_answers: dict, justification: str
     dated_positive = [cue_id for cue_id in design_ids if cue_answers.get(cue_id) == "yes"]
     narrative = str(justification or "")
     says_no_dated = bool(re.search(
-        r"\\b(no dated (?:design|visual|style|pattern)|dated design is not established|no evidence of a dated|not dated)\\b",
+        r"\b(no dated (?:design|visual|style|pattern)|dated design is not established|no evidence of a dated|not dated)\\b",
         narrative, re.I))
     says_dated = bool(re.search(
-        r"\\b(dated (?:design|visual identity|style|patterns?) is (?:clearly )?(?:present|established)|clearly dated|pervasive dated)\\b",
+        r"\b(dated (?:design|visual identity|style|patterns?) is (?:clearly )?(?:present|established)|clearly dated|pervasive dated)\\b",
         narrative, re.I))
     conflict = bool((dated_positive and says_no_dated) or (not dated_positive and says_dated))
     status = ("structured_narrative_conflict" if conflict else
