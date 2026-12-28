@@ -130,7 +130,45 @@ def partition_evidence_packet(packet: dict, max_tokens: int = 160_000,
     return result
 
 
-def reconstruct_evidence_packet(batches: list[dict]) -> dict:
+def _first_packet_difference(source: Any, restored: Any, path: tuple = ()) -> dict | None:
+    """Return the first bounded structural/value difference between two JSON-like packets."""
+    if type(source) is not type(restored):
+        return {"path": list(path), "kind": "type_mismatch",
+                "source_type": type(source).__name__,
+                "restored_type": type(restored).__name__,
+                "source_value": repr(source)[:240],
+                "restored_value": repr(restored)[:240]}
+    if isinstance(source, dict):
+        source_keys, restored_keys = set(source), set(restored)
+        if source_keys != restored_keys:
+            return {"path": list(path), "kind": "key_mismatch",
+                    "missing_from_restored": sorted(map(str, source_keys - restored_keys))[:20],
+                    "unexpected_in_restored": sorted(map(str, restored_keys - source_keys))[:20]}
+        for key in source:
+            difference = _first_packet_difference(source[key], restored[key], path + (str(key),))
+            if difference is not None:
+                return difference
+        return None
+    if isinstance(source, list):
+        if len(source) != len(restored):
+            return {"path": list(path), "kind": "list_length_mismatch",
+                    "source_length": len(source), "restored_length": len(restored)}
+        for index, (left, right) in enumerate(zip(source, restored)):
+            difference = _first_packet_difference(left, right, path + (index,))
+            if difference is not None:
+                return difference
+        return None
+    # NaN is unequal to itself; report it as a value mismatch rather than hiding it.
+    if source != restored:
+        return {"path": list(path), "kind": "value_mismatch",
+                "source_type": type(source).__name__,
+                "restored_type": type(restored).__name__,
+                "source_value": repr(source)[:240],
+                "restored_value": repr(restored)[:240]}
+    return None
+
+
+def reconstruct_evidence_packet(batches: list[dict], source_packet: dict | None = None) -> dict:
     """Rebuild the exact source packet; reject missing, overlapping, or duplicate atoms."""
     if not batches:
         raise ValueError("No evidence batches supplied.")
@@ -222,8 +260,19 @@ def reconstruct_evidence_packet(batches: list[dict]) -> dict:
         return {key: render(child) for key, child in children.items()}
 
     restored = render(tree)
-    if not isinstance(restored, dict) or packet_sha256(restored) != expected_digest:
-        raise ValueError("Reconstructed evidence packet hash does not match the source.")
+    restored_digest = packet_sha256(restored) if isinstance(restored, dict) else None
+    if not isinstance(restored, dict) or restored_digest != expected_digest:
+        diagnostic = (_first_packet_difference(source_packet, restored)
+                      if source_packet is not None and isinstance(restored, dict) else None)
+        details = {
+            "expected_sha256": expected_digest,
+            "reconstructed_sha256": restored_digest,
+            "first_difference": diagnostic,
+        }
+        raise ValueError(
+            "Reconstructed evidence packet hash does not match the source; "
+            + json.dumps(details, ensure_ascii=False, separators=(",", ":"))[:1200]
+        )
     return restored
 
 
@@ -284,7 +333,7 @@ def run_multicall_pipeline(packet: dict, analyze_batch: Callable[[dict], dict],
                            max_tokens: int = 160_000, reserved_tokens: int = 24_000) -> dict:
     """Run bounded batch analyses followed by exactly one compact synthesis call."""
     batches = partition_evidence_packet(packet, max_tokens, reserved_tokens)
-    restored = reconstruct_evidence_packet(batches)
+    restored = reconstruct_evidence_packet(batches, source_packet=packet)
     if restored != packet:
         raise AssertionError("Offline evidence reconstruction differs from the source packet.")
     batch_results = []
