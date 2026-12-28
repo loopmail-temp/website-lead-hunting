@@ -2,7 +2,7 @@
 """Offline, score-neutral factor-oriented evidence reduction experiment."""
 from __future__ import annotations
 import argparse, hashlib, json
-from pathlib import Path
+from pathlib import Path\nfrom evidence_value_refinement import build_value_refinement
 
 VIEWS = ("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
 REQUIRED = ("hero_imagery","design_freshness","readability","layout_mobile","broken_images")
@@ -20,7 +20,7 @@ def compact_view(v):
 def compact_dom(s):
     out=pick(s,("title","url","viewport","layout_viewport","visual_viewport","device_pixel_ratio","document","body_background","footer_text","headings","sections","image_count","loaded_image_count","failed_image_count","pending_image_count","geometrically_visible_image_count","http_status","emulation_profile"))
     out["failed_image_records"]=[pick(x,("alt","src","rendered","naturalWidth","naturalHeight","load_status","complete","geometrically_visible")) for x in s.get("images",[]) if x.get("load_status")=="failed"]
-    out["text_blocks"]=[pick(x,("text","tag","box","fontSize","fontFamily","fontWeight","lineHeight","letterSpacing","textTransform","color","effectiveBackground","contrastRatio","section")) for x in s.get("text_blocks",[])]
+    out["text_blocks"]=[pick(x,("text","tag","box","fontSize","fontFamily","fontWeight","lineHeight","letterSpacing","textTransform","color","effectiveBackground","effectiveBackgroundTrace","effectiveBackgroundStatus","textOpacity","contrastRatio","section")) for x in s.get("text_blocks",[])]
     return out
 
 def compact_structural(s):
@@ -35,8 +35,8 @@ def compact_phase1(d):
         for t in targets:
             b=t.get("box") or {}
             is_mobile_profile = profile.get("form_factor") in {"mobile","tablet"}
-            if is_mobile_profile and not t.get("hitbox_at_least_44x44"):
-                compact_targets.append(pick(t,("index","tag","role","text","box","hitbox_at_least_44x44","hit_test_reachable","hit_test_status","blocked_hit_test_point_count")))
+            if is_mobile_profile and t.get("intersects_viewport") and not t.get("hitbox_at_least_44x44"):
+                compact_targets.append(pick(t,("index","tag","role","text","identity","parent_chain","box","viewport_intersection","intersects_viewport","hitbox_at_least_44x44","hit_test_reachable","hit_test_status","blocked_hit_test_point_count")))
         header_targets=[t for t in targets if float((t.get("box") or {}).get("y",99999))<260]
         header_ids={t.get("index") for t in header_targets}
         overlaps=[]
@@ -50,9 +50,9 @@ def compact_phase1(d):
           "landmarks":landmarks,"interactive_target_count":item.get("interactive_target_count"),
           "interactive_target_inventory_total":item.get("interactive_target_inventory_total"),
           "interactive_target_sample_truncated":item.get("interactive_target_sample_truncated"),
-          "touch_target_summary":item.get("touch_target_summary"),
+          "touch_target_summary":item.get("touch_target_summary"),\n          "viewport_intersecting_target_count":item.get("touch_target_summary",{}).get("viewport_intersecting"),\n          "viewport_intersecting_below_44x44_count":item.get("touch_target_summary",{}).get("viewport_intersecting_below_44x44"),\n          "offscreen_not_tested_count":item.get("touch_target_summary",{}).get("offscreen_not_tested"),
           "below_threshold_or_blocked_targets":compact_targets,
-          "header_target_geometry":[pick(t,("index","tag","role","text","box","hitbox_at_least_44x44","hit_test_reachable","blocked_hit_test_point_count")) for t in header_targets],
+          "header_target_geometry":[pick(t,("index","tag","role","text","identity","parent_chain","box","viewport_intersection","intersects_viewport","hitbox_at_least_44x44","hit_test_reachable","blocked_hit_test_point_count")) for t in header_targets],
           "header_overlap_samples":overlaps,
           "overlap_count":item.get("overlap_count"),"close_spacing_count":item.get("close_spacing_count"),
           "measurement_status":item.get("measurement_status"),"validation":item.get("validation"),
@@ -88,7 +88,7 @@ def build_reduced_packet(source):
         "factor_review_packet":compact_review,"factor_evidence_bridge":compact_bridge,
         "derived_visual_signals":pick(derived,("hero_render","desktop_hero_heading","measured_design_style","design_freshness_evidence")),
         "interaction_functional_audit":audit},
-      "navigation_quality_evidence":source.get("navigation_quality_evidence") or {},
+      "navigation_quality_evidence":source.get("navigation_quality_evidence") or {},\n      "value_level_evidence":build_value_refinement(source),
       "mobile_navigation_interaction":compact_mobile_navigation(source.get("mobile_navigation_interaction") or {}),
       "interpretation_rules":source.get("interpretation_rules") or [],
       "privacy":{"screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False}}
