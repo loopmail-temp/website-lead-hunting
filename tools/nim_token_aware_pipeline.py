@@ -30,22 +30,37 @@ def estimate_tokens(value: Any) -> int:
     return max(1, math.ceil(len(encoded) * 1.15))
 
 
-def _flatten(value: Any, path: tuple, max_fragment_chars: int, atoms: list) -> None:
+def _flatten(value: Any, path: tuple, max_fragment_chars: int, atoms: list,
+             dependency_group: str | None = None) -> None:
+    # Keep each canonical object and every reference to it in one analysis batch.
+    # Otherwise a stateless model call could receive a reference without its value.
+    if isinstance(value, dict) and "$evidence_ref" in value:
+        atoms.append({"path": list(path), "value": value,
+                      "dependency_group": str(value["$evidence_ref"])})
+        return
+    if len(path) == 2 and path[0] == "$canonical_evidence_objects":
+        dependency_group = str(path[1])
     if isinstance(value, dict) and value:
         for key, child in value.items():
-            _flatten(child, path + (str(key),), max_fragment_chars, atoms)
+            _flatten(child, path + (str(key),), max_fragment_chars, atoms, dependency_group)
         return
     if isinstance(value, list) and value:
         for index, child in enumerate(value):
-            _flatten(child, path + (index,), max_fragment_chars, atoms)
+            _flatten(child, path + (index,), max_fragment_chars, atoms, dependency_group)
         return
     if isinstance(value, str) and len(value) > max_fragment_chars:
         pieces = [value[i:i + max_fragment_chars] for i in range(0, len(value), max_fragment_chars)]
         for index, piece in enumerate(pieces):
-            atoms.append({"path": list(path), "fragment_index": index,
-                          "fragment_count": len(pieces), "value": piece})
+            atom = {"path": list(path), "fragment_index": index,
+                    "fragment_count": len(pieces), "value": piece}
+            if dependency_group:
+                atom["dependency_group"] = dependency_group
+            atoms.append(atom)
         return
-    atoms.append({"path": list(path), "value": value})
+    atom = {"path": list(path), "value": value}
+    if dependency_group:
+        atom["dependency_group"] = dependency_group
+    atoms.append(atom)
 
 
 def partition_evidence_packet(packet: dict, max_tokens: int = 160_000,
@@ -62,20 +77,33 @@ def partition_evidence_packet(packet: dict, max_tokens: int = 160_000,
     if not atoms:
         atoms = [{"path": [], "value": {}}]
 
+    # Dependency-linked canonical objects and references are indivisible units.
+    units: list[list[dict]] = []
+    dependency_units: dict[str, list[dict]] = {}
+    for atom in atoms:
+        group = atom.get("dependency_group")
+        if group:
+            if group not in dependency_units:
+                dependency_units[group] = []
+                units.append(dependency_units[group])
+            dependency_units[group].append(atom)
+        else:
+            units.append([atom])
+
     batches: list[list[dict]] = []
     current: list[dict] = []
-    for atom in atoms:
-        candidate = current + [atom]
+    for unit in units:
+        candidate = current + unit
         cost = estimate_tokens({"schema_version": SCHEMA_VERSION, "atoms": candidate})
         if cost <= available:
             current = candidate
             continue
         if not current:
-            raise ValueError("A single evidence atom exceeds the available token budget.")
+            raise ValueError("A canonical evidence dependency group exceeds the available token budget.")
         batches.append(current)
-        current = [atom]
+        current = list(unit)
         if estimate_tokens({"schema_version": SCHEMA_VERSION, "atoms": current}) > available:
-            raise ValueError("A single evidence atom exceeds the available token budget.")
+            raise ValueError("A canonical evidence dependency group exceeds the available token budget.")
     if current:
         batches.append(current)
 
@@ -236,8 +264,12 @@ def validate_synthesis_result(result: dict, expected_cue_ids: list[str]) -> dict
         normalized[cue_id] = choice
     if any(key in result for key in ("score", "overall_score", "mean_score", "verdict")):
         raise ValueError("Synthesis stage must not return a score or verdict.")
-    return {"cue_answers": normalized,
-            "cue_evidence": {cue_id: str(evidence[cue_id]).strip() for cue_id in expected_cue_ids}}
+    validated = dict(result)
+    validated["cue_answers"] = normalized
+    validated["cue_evidence"] = {
+        cue_id: str(evidence[cue_id]).strip() for cue_id in expected_cue_ids
+    }
+    return validated
 
 
 def run_multicall_pipeline(packet: dict, analyze_batch: Callable[[dict], dict],
