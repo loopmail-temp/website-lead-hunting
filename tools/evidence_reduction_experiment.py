@@ -35,7 +35,7 @@ def compact_phase1(d):
         for t in targets:
             b=t.get("box") or {}
             is_mobile_profile = profile.get("form_factor") in {"mobile","tablet"}
-            if is_mobile_profile and (not t.get("hitbox_at_least_44x44") or not t.get("hit_test_reachable")):
+            if is_mobile_profile and not t.get("hitbox_at_least_44x44"):
                 compact_targets.append(pick(t,("index","tag","role","text","box","hitbox_at_least_44x44","hit_test_reachable","hit_test_status","blocked_hit_test_point_count")))
         header_targets=[t for t in targets if float((t.get("box") or {}).get("y",99999))<260]
         header_ids={t.get("index") for t in header_targets}
