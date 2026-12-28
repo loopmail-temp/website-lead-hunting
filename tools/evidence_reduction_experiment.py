@@ -98,7 +98,7 @@ def build_reduced_packet(source):
         "derived_visual_signals":pick(derived,("hero_render","desktop_hero_heading","measured_design_style","design_freshness_evidence")),
         "interaction_functional_audit":audit},
       "navigation_quality_evidence":source.get("navigation_quality_evidence") or {},
-      "value_level_evidence":build_value_refinement(source),\n      "value_level_evidence":build_value_refinement(source),
+      "value_level_evidence":build_value_refinement(source),
       "mobile_navigation_interaction":compact_mobile_navigation(source.get("mobile_navigation_interaction") or {}),
       "interpretation_rules":source.get("interpretation_rules") or [],
       "privacy":{"screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False}}
