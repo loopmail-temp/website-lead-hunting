@@ -13,8 +13,8 @@ This review inspects Run #134's actual evidence-full.json and a locally rebuilt 
 
 | Disposition | Cues | Meaning |
 |---|---:|---|
-| Supported by values | 14 | Narrow, scoped finding (including scoped negative findings). |
-| Partial | 25 | Evidence exists, but semantics, calibration, or provenance do not justify a definitive cue finding. |
+| Supported by values | 13 | Narrow, scoped finding (including scoped negative findings). |
+| Partial | 26 | Evidence exists, but semantics, calibration, or provenance do not justify a definitive cue finding. |
 | Explicitly unassessable | 18 | Required evidence is absent, ambiguous, or not captured. |
 | Not applicable | 1 | Dependency tested by this cue was not present. |
 | **Total** | **58** | Every production cue dispositioned. |
@@ -53,7 +53,7 @@ This review inspects Run #134's actual evidence-full.json and a locally rebuilt 
 | low_contrast_text | Partial | Desktop 7/56 and mobile 6/57 below 4.5:1. Named footer and mobile phone/menu samples; some inferred backgrounds are suspect. Retain only visually corroborated samples or recompute. |
 | dense_paragraphs | Unassessable | OCR and DOM text blocks exist, but no per-paragraph line count, line length, density, or paragraph bounds rule. |
 | recurring_readability_problem | Unassessable | No validated recurring pattern across distinct named content areas. Do not aggregate isolated samples. |
-| bottom_dark_text_legibility | Supported — narrow | Footer OCR exists; desktop footer links are 13px with measured contrast around 1.05:1; mobile footer links include 11px samples. Restrict to footer links and corroborate screenshot. |
+| bottom_dark_text_legibility | Partial | Footer OCR exists; desktop footer links are 13px and the stored contrast calculation is around 1.05:1. However, the legacy capture has no compositing trace proving the effective background. Keep the exact footer samples but do not treat the contrast value as decision-ready until screenshot/background corroboration. |
 | mobile_headline_clipping | Partial | Mobile H1 is 350×48px; scrollHeight 50px, clientHeight 48px, overflow visible, no mobile clipping candidate. Two-pixel delta is not proof of clipping. |
 | accessibility_widget_obstruction | Supported — scoped negative | Zero floating accessibility candidates and zero overlap records in desktop/mobile checks. Detector-scoped only. |
 | primary_content_substantially_unreadable | Unassessable | Main OCR/DOM text exists and screenshots show text, but OCR extraction is not a calibrated human-readability measure. |
@@ -147,3 +147,29 @@ This review inspects Run #134's actual evidence-full.json and a locally rebuilt 
 The reduced packet is substantially smaller and supports a subset of narrow, defensible findings. It does **not** yet support all 58 cues at decision-ready quality. The earlier structural audit overstated sufficiency by treating field presence as cue meaning.
 
 Disposition: 14 supported, 25 partial, 18 explicitly unassessable, one not applicable. Refine the ten evidence issues above; do not add more generic OCR or collection volume. No paired assessment or new NIM replicate was authorized or performed.
+
+
+## Refinement pass — value/provenance audit rerun
+
+The offline refinement pass now produces a structured value-level evidence section inside the reduced packet. The rebuilt packet is **941,891 bytes**: 77.42% smaller than the 4,172,208-byte losslessly deduplicated packet and 92.00% smaller than the 11,776,801-byte full evidence JSON. The increase from the prior projection is intentional: it retains provenance and ambiguity controls rather than discarding them.
+
+### Recomputed values
+
+- Contrast arithmetic was independently recomputed for 56 desktop and 57 mobile text samples. Seven desktop and six mobile samples remain below 4.5:1 using the stored RGB pairs. Each viewport has one invalid equal-foreground/background sample (the “MORE” label at 1.0:1). Because Run #134 predates the new compositing trace, the effective-background provenance for the remaining samples is not independently established. Do not promote low-contrast cues from these ratios alone.
+- Visible target inventory is now separated from offscreen controls. At 390px, 14 discovered targets intersect the viewport; 13 are below 44×44px; 103 of 117 discovered targets are offscreen and untested. At 360px: 14 intersect / 13 small / 103 offscreen. At 430px: 15 / 14 / 102. At 768px tablet: 20 / 12 / 115. This preserves useful target geometry without presenting offscreen controls as visible failures.
+- The historical capture contains 28 header-area overlap samples across its five profiles. It does not contain element identity or parent-chain metadata, so the old pairs cannot be reliably labelled as nested controls or independent collisions. They remain ambiguous and are not evidence of a collision. The updated collector now records tag/id/class/role/ARIA/href identity, parent-chain summaries, containment/shared-ancestor relationship, same-hit-target information, and viewport intersection for future captures.
+- Heading geometry is retained explicitly. Desktop H1: scrollHeight 42px / clientHeight 38px, overflow visible. Mobile H1: 50px / 48px, overflow visible. Neither is a clipping verdict; visual confirmation is still required.
+- Navigation click outcomes are split by viewport: desktop 6 verified successes, 0 verified failures, 6 inconclusive timeouts; mobile the same. The 12 timeouts remain inconclusive, not failures. Untested controls remain unverified.
+
+### Capture-side refinements
+
+- Text contrast now composites translucent solid ancestor backgrounds and stores the ancestor background trace and resolution status. A background image in the ancestor chain is explicitly marked unresolved; the capture will not imply a trustworthy contrast value for it.
+- Phase 1 target capture now records viewport intersection separately from document-wide inventory and preserves element/ancestor identity for overlap review.
+- DOM heading capture now records scroll/client dimensions and overflow mode.
+- The existing interaction outcome vocabulary remains unchanged; the refined audit counts only explicit verified success/failure states as conclusive.
+
+### Rerun disposition
+
+The rerun does not inflate cue readiness based on better labels. **13 supported narrowly, 26 partial, 18 unassessable, and one not applicable** remain the conservative disposition for this historical capture. In particular, footer contrast was downgraded from narrow support to partial because its old background provenance is insufficient. Header collision remains unassessable for the historical run. New capture-side fields improve future evidence, but do not retroactively manufacture missing provenance for Run #134.
+
+No new website capture, expanded-menu interaction, NIM request, scoring, or replicate was run. This is an offline re-projection of the existing 12-view capture.
