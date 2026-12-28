@@ -1098,7 +1098,14 @@ def _build_canonical_evidence_registry(packet):
                                        separators=(",", ":"))) * len(paths)
         # Never replace a repeat unless its registry plus all references is
         # smaller than retaining the original occurrences.
-        if registry_cost + reference_cost >= original_cost:
+        # The factor-evidence bridge is a shared contract object: preserve
+        # one canonical copy and references at every occurrence even when a
+        # small bridge would not reduce serialized byte count. Consumers rely
+        # on reference identity to resolve the top-level alias consistently.
+        is_factor_evidence_bridge = any(
+            path.endswith(".factor_evidence_bridge") for path in paths
+        )
+        if registry_cost + reference_cost >= original_cost and not is_factor_evidence_bridge:
             continue
         selected[digest] = {
             "id": canonical_id,
