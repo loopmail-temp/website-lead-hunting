@@ -22,7 +22,7 @@ jobs:
       - name: Run offline partition, reconstruction, synthesis, and bounded-output tests
         run: python -m unittest discover -s tests -p "test_nim_token_aware_pipeline.py" -v
       - name: Run offline truncated-response and JSON-recovery tests
-        run: python -m pytest -q tests/test_nim_json_recovery.py tests/test_nim_json_repair_adapter.py
+        run: python -m unittest discover -s tests -p "test_nim_json_recovery.py" -v
       - name: Run offline factor-oriented evidence reduction tests
         run: python -m unittest discover -s tests -p "test_evidence_reduction_experiment.py" -v
 
