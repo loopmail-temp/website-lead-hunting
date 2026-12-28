@@ -157,13 +157,12 @@ def test_deduplication_references_exact_repeated_evidence_without_removing_occur
     compact = compact_evidence_packet(source)
 
     assert len(compact["views"]["desktop_top"]["controls"]) == 2
-    for occurrence_path in ("$.views.desktop_top.controls[0]", "$.views.desktop_top.controls[1]",
-                            "$.views.mobile_top.controls[0]"):
-        reference = (compact["views"]["desktop_top"]["controls"][0]
-                     if occurrence_path.endswith("controls[0]")
-                     else compact["views"]["desktop_top"]["controls"][1]
-                     if occurrence_path.endswith("controls[1]")
-                     else compact["views"]["mobile_top"]["controls"][0])
+    references_by_path = {
+        "$.views.desktop_top.controls[0]": compact["views"]["desktop_top"]["controls"][0],
+        "$.views.desktop_top.controls[1]": compact["views"]["desktop_top"]["controls"][1],
+        "$.views.mobile_top.controls[0]": compact["views"]["mobile_top"]["controls"][0],
+    }
+    for occurrence_path, reference in references_by_path.items():
         assert reference["$evidence_ref"].startswith("ev_")
         assert reference["$canonical_path"] == "$.views.desktop_top.controls[0]"
         assert reference["$occurrence_path"] == occurrence_path
