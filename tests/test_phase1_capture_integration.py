@@ -70,8 +70,16 @@ def test_phase1_diagnostics_are_preserved_in_lossless_provider_packet():
     compact = compact_evidence_packet(packet)
     serialized = json.dumps(compact)
     assert marker in serialized
-    assert compact["phase1_layout_diagnostics"] == diagnostic
     assert compact["capture_metadata"]["phase1_layout_diagnostics"] == diagnostic
+    assert compact["phase1_layout_diagnostics"] == {
+        "$evidence_ref": "$.capture_metadata.phase1_layout_diagnostics"
+    }
+    assert compact["capture_metadata"]["desktop"]["metrics"]["phase1_layout_diagnostics"] == {
+        "$evidence_ref": "$.capture_metadata.phase1_layout_diagnostics"
+    }
+    assert compact["capture_metadata"]["mobile"]["metrics"]["phase1_layout_diagnostics"] == {
+        "$evidence_ref": "$.capture_metadata.phase1_layout_diagnostics"
+    }
     assert compact["capture_metadata"]["desktop"]["metrics"]["scrollHeight"] == 2200
     assert compact["capture_metadata"]["mobile"]["metrics"]["scrollHeight"] == 1800
 
