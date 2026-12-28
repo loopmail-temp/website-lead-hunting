@@ -202,6 +202,32 @@ class TokenAwarePipelineTests(unittest.TestCase):
         batches = partition_evidence_packet(normalized, max_tokens=1800, reserved_tokens=300)
         self.assertEqual(reconstruct_evidence_packet(batches, source_packet=normalized), normalized)
 
+    def test_captured_word_height_distribution_integer_keys_roundtrip_as_json_strings(self):
+        # Browser capture builds histogram bucket keys as integers in memory.
+        # The persisted/provider JSON representation necessarily has string keys.
+        packet = {
+            "views": {
+                "desktop_top": {
+                    "typography": {
+                        "word_height_distribution": {
+                            1: 12, 2: 8, 12: 3, 13: 4, 15: 2, 26: 1, 27: 1,
+                            28: 1, 29: 1, 37: 1, 4: 6, 5: 5,
+                        }
+                    }
+                }
+            }
+        }
+        transport_packet = normalize_json_packet(packet)
+        batches = partition_evidence_packet(packet, max_tokens=1800, reserved_tokens=300)
+        restored = reconstruct_evidence_packet(batches, source_packet=transport_packet)
+        histogram = restored["views"]["desktop_top"]["typography"]["word_height_distribution"]
+        self.assertEqual(histogram, {
+            "1": 12, "2": 8, "12": 3, "13": 4, "15": 2, "26": 1, "27": 1,
+            "28": 1, "29": 1, "37": 1, "4": 6, "5": 5,
+        })
+        self.assertEqual(packet_sha256(restored), batches[0]["source_packet_sha256"])
+        self.assertEqual(restored, transport_packet)
+
     def test_token_estimator_is_deterministic_and_conservative(self):
         self.assertGreaterEqual(estimate_tokens("évidence"), len("évidence".encode("utf-8")))
         self.assertEqual(estimate_tokens({"a": 1}), estimate_tokens({"a": 1}))
