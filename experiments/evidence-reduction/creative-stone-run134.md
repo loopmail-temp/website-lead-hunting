@@ -63,3 +63,18 @@ python tools/evidence_reduction_experiment.py \
 ```
 
 The script is offline and score-neutral. Its output is experimental and must not replace the production packet until equivalence is established.
+
+
+## Cue-audit revision (December 28, 2026)
+
+The first 760,835-byte projection was not accepted as the reduced candidate. The cue-by-cue audit identified missing production evidence for design freshness, mobile target geometry, mobile layout geometry, accessibility overlaps, and Bootstrap dependency checks. The packet projection was revised to retain these in compact form while dropping duplicate DOM inventories and the duplicate image-region metric inventory.
+
+- Revised factor-oriented packet: **841,700 bytes**
+- Reduction vs losslessly deduplicated packet: **79.83%**
+- Reduction vs full artifact JSON: **92.85%**
+- Production cues mapped: **58**
+- Cues with cue-specific source paths retained: **53**
+- Explicitly unassessable from this capture: **5**
+- Offline CI run #44: successful.
+
+See [creative-stone-run134-cue-sufficiency.md](creative-stone-run134-cue-sufficiency.md) for the cue-by-cue map and limitations. The audit is structural and does not run the evaluator or score any cue.
