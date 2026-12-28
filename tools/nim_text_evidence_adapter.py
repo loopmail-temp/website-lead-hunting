@@ -205,7 +205,7 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
         x:Math.round(r.x+scrollX),y:Math.round(r.y+scrollY),
         width:Math.round(r.width),height:Math.round(r.height) }; };
       const text = el => (el.innerText||el.getAttribute('aria-label')||'').trim().slice(0,240);
-      const parseColor = value => { const m=String(value||'').match(/[\\d.]+/g);
+      const parseColor = value => { const m=String(value||'').match(/[\d.]+/g);
         if(!m||m.length<3)return null;return {rgb:m.slice(0,3).map(Number),alpha:m.length>3?Number(m[3]):1}; };
       const parseRgb = value => { const c=parseColor(value);return c?c.rgb:null; };
       const luminance = value => { const rgb=parseRgb(value); if(!rgb)return null;
