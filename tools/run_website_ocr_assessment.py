@@ -577,8 +577,8 @@ def main():
     write_json(args.output.parent/"navigation-quality-evidence.json",navigation_quality_evidence)
     write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
     original_prompt=adapter._cue_prompt
-    def v10_text_only_prompt():
-        prompt=original_prompt()
+    def v10_text_only_prompt(evidence_text=None):
+        prompt=original_prompt(evidence_text=evidence_text)
         return prompt + (
             "\\n\\nEXPERIMENTAL V10 DESIGN-FRESHNESS RULES FOR TEXT-ONLY FALLBACK: "
             "Assess holistic design freshness only from supported OCR, DOM geometry/style facts, and numeric CV signals. "
@@ -686,24 +686,38 @@ def main():
     original_post_text=adapter._post_text
     def audited_text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None,
                                request_kind="primary_assessment"):
-        # The two-pass lossless deduplicator may replace this top-level duplicate
-        # with an $evidence_ref when the same bridge first appears under
-        # derived_visual_signals. Resolve the canonical packet before validating
-        # the bridge, while still requiring the complete compact packet in prompt.
+        # Each evidence-analysis request carries a bounded partition. The complete
+        # factor bridge and every reference to it are kept together by the partitioner.
         resolved_packet=adapter.resolve_evidence_references(adapter.CURRENT_PACKET)
         bridge=resolved_packet.get("factor_evidence_bridge") or {}
         bridge_serialized=json.dumps(bridge,ensure_ascii=False,separators=(",",":"))
-        delivered=bool(bridge.get("schema_version")=="factor-evidence-bridge-v1"
-                       and bridge_serialized in str(prompt)
-                       and adapter.CURRENT_EVIDENCE_TEXT in str(prompt))
-        if not delivered:
-            raise RuntimeError("NIM request blocked: complete factor_evidence_bridge was not present in the actual prompt.")
+        bridge_present=bool(bridge.get("schema_version")=="factor-evidence-bridge-v1"
+                            and bridge_serialized in str(prompt))
+        if request_kind=="evidence_batch_analysis":
+            valid=('"atoms":[' in str(prompt) and '"source_packet_sha256":' in str(prompt))
+            if not valid:
+                raise RuntimeError("NIM request blocked: evidence batch manifest or source hash missing.")
+        elif request_kind=="final_cue_synthesis":
+            valid=('"batch_results":[' in str(prompt) and '"source_packet_sha256":' in str(prompt))
+            if not valid:
+                raise RuntimeError("NIM request blocked: final synthesis did not receive all batch findings.")
+            if not any(item.get("bridge_present_in_actual_prompt") for item in NIM_EVIDENCE_DELIVERY_AUDIT):
+                raise RuntimeError("NIM request blocked: complete factor evidence bridge was not delivered in an evidence batch.")
+        elif request_kind=="focused_required_factor_evidence":
+            valid=("Focused context:" in str(prompt) and "Cue definitions to answer:" in str(prompt))
+            if not valid:
+                raise RuntimeError("NIM request blocked: focused request omitted its scoped evidence context.")
+        else:
+            valid=bool(adapter.CURRENT_EVIDENCE_TEXT in str(prompt) and bridge_present)
+            if not valid:
+                raise RuntimeError("NIM request blocked: complete factor_evidence_bridge was not present in the actual prompt.")
         if "data:image/" in str(prompt):
             raise RuntimeError("NIM request blocked: image payload marker detected in text-only prompt.")
-        audit_entry={"bridge_schema_version":bridge.get("schema_version"),
+        audit_entry={"request_kind":request_kind,
+            "bridge_schema_version":bridge.get("schema_version"),
             "bridge_sha256":__import__("hashlib").sha256(bridge_serialized.encode("utf-8")).hexdigest(),
-            "bridge_present_in_actual_prompt":delivered,
-            "prompt_contains_complete_compact_packet":adapter.CURRENT_EVIDENCE_TEXT in str(prompt),
+            "bridge_present_in_actual_prompt":bridge_present,
+            "batch_manifest_present":bool('"source_packet_sha256":' in str(prompt)),
             "image_bytes_sent":False}
         NIM_EVIDENCE_DELIVERY_AUDIT.append(audit_entry)
         return original_post_text(api_key,prompt,max_tokens,state,assets,request_kind=request_kind)
@@ -719,7 +733,16 @@ def main():
             "evidence":navigation_quality_evidence,
             "model_instruction":"Interpret the DOM/OCR findings using the existing rubric. Do not create a new score factor or automatic deduction."
         }
-        response["evidence_delivery_audit"]=dict(NIM_EVIDENCE_DELIVERY_AUDIT[-1]) if NIM_EVIDENCE_DELIVERY_AUDIT else {"bridge_present_in_actual_prompt":False}
+        bridge_delivered=any(item.get("bridge_present_in_actual_prompt") for item in NIM_EVIDENCE_DELIVERY_AUDIT)
+        if not bridge_delivered:
+            raise RuntimeError("NIM request blocked: factor evidence bridge was not delivered in any evidence batch.")
+        response["evidence_delivery_audit"]={
+            "bridge_present_in_actual_prompt":True,
+            "bridge_delivery_request":next((item.get("request_kind") for item in NIM_EVIDENCE_DELIVERY_AUDIT
+                if item.get("bridge_present_in_actual_prompt")),None),
+            "request_count":len(NIM_EVIDENCE_DELIVERY_AUDIT),
+            "image_bytes_sent":False,
+        }
         response.setdefault("answers",{})
         response["answers"]["interactions"]=validate_interaction_assessment(
             response["answers"].get("interactions"),interaction_outcome_classification)
@@ -1075,8 +1098,15 @@ def main():
                 focus_questions[group_name]=[{"cue_id":cue_id,"question":question} for cue_id,question in rows]
                 focus_ids.extend(cue_id for cue_id,_ in rows)
             focus_ids=list(dict.fromkeys(focus_ids))
-            bridge=adapter.CURRENT_PACKET.get("factor_evidence_bridge") or {}
-            bridge_serialized=json.dumps(bridge,ensure_ascii=False,separators=(",",":"))
+            bridge=adapter.resolve_evidence_references(adapter.CURRENT_PACKET).get("factor_evidence_bridge") or {}
+            focused_bridge={"schema_version":bridge.get("schema_version")}
+            if "hero_imagery" in focus_groups:
+                focused_bridge["hero_imagery"]=bridge.get("hero_imagery") or {}
+            if "image_quality" in focus_groups:
+                focused_bridge["image_quality"]=bridge.get("image_quality") or {}
+            if "interactions" in focus_groups:
+                focused_bridge["interactions"]=bridge.get("interactions") or {}
+            bridge_serialized=json.dumps(focused_bridge,ensure_ascii=False,separators=(",",":"))
             focused_context={
                 "business":TARGET.get("business"),"website":TARGET.get("website"),
                 "hero_visual_evidence":hero_text_packet,
@@ -1096,10 +1126,9 @@ def main():
                 "do not use filenames or alt text. For hero composition, cite both panel captions when available. "
                 "A related home/pool/landscaping/stone/patio scene is not automatically a mismatch for a hardscape contractor. "
                 "Do not claim to see screenshot pixels; only use the local captions, OCR, DOM, geometry, and measured CSS evidence.\n\n"
-                "Complete current evidence packet (required; text-only):\n"
-                + adapter.CURRENT_EVIDENCE_TEXT
-                + "\n\nExact factor evidence bridge (required):\n" + bridge_serialized
+                "Factor-scoped evidence only (the full twelve-view packet was already analyzed in bounded batches):\n"
                 + "\n\nFocused context:\n" + json.dumps(focused_context,ensure_ascii=False,separators=(",",":"))
+                + "\n\nRelevant factor-bridge subset:\n" + bridge_serialized
                 + "\n\nCue definitions to answer:\n" + json.dumps(focus_questions,ensure_ascii=False,separators=(",",":"))
                 + "\n\nReturn JSON only with exactly these top-level fields: "
                 + '{"cue_answers":{"cue_id":"yes|no|not_visible"},'
@@ -1255,6 +1284,7 @@ def main():
             "design_freshness_reconciliation":response.get("design_freshness_reconciliation") or {},
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
             "evidence_delivery_audit":response.get("evidence_delivery_audit"),
+            "multicall_audit":response.get("multicall_audit"),
             "focused_factor_recheck":response.get("focused_factor_recheck"),
             "hero_evidence_validation":response.get("hero_evidence_validation"),
             "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
