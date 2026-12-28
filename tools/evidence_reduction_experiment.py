@@ -18,10 +18,9 @@ def compact_view(v):
     return out
 
 def compact_dom(s):
-    out=pick(s,("title","url","viewport","layout_viewport","visual_viewport","device_pixel_ratio","document","body_background","body_text","footer_text","headings","navs","navigation_inventory","sections","image_count","loaded_image_count","failed_image_count","pending_image_count","geometrically_visible_image_count","http_status","menu_expansion_test","emulation_profile","css_background_images"))
-    out["images"]=[pick(x,("alt","src","rendered","naturalWidth","naturalHeight","load_status","complete","geometrically_visible","role","object_fit")) for x in s.get("images",[])]
-    out["links"]=[pick(x,("tag","text","href","type","role","ariaLabel","disabled","box","fontSize","fontFamily","fontWeight","lineHeight","letterSpacing","textTransform","textDecoration","color","background","effectiveBackground","contrastRatio","border","borderRadius","boxShadow","padding","margin","section")) for x in s.get("links",[])]
-    out["text_blocks"]=[pick(x,("text","tag","box","fontSize","fontFamily","fontWeight","lineHeight","letterSpacing","textTransform","color","background","effectiveBackground","contrastRatio","border","borderRadius","boxShadow","padding","margin","clientWidth","text_visibility","section","source")) for x in s.get("text_blocks",[])]
+    out=pick(s,("title","url","viewport","layout_viewport","visual_viewport","device_pixel_ratio","document","body_background","footer_text","headings","sections","image_count","loaded_image_count","failed_image_count","pending_image_count","geometrically_visible_image_count","http_status","emulation_profile"))
+    out["failed_image_records"]=[pick(x,("alt","src","rendered","naturalWidth","naturalHeight","load_status","complete","geometrically_visible")) for x in s.get("images",[]) if x.get("load_status")=="failed"]
+    out["text_blocks"]=[pick(x,("text","tag","box","fontSize","fontFamily","fontWeight","lineHeight","letterSpacing","textTransform","color","effectiveBackground","contrastRatio","section")) for x in s.get("text_blocks",[])]
     return out
 
 def compact_structural(s):
@@ -35,9 +34,10 @@ def compact_phase1(d):
         compact_targets=[]
         for t in targets:
             b=t.get("box") or {}
-            if (not t.get("hitbox_at_least_44x44") or not t.get("hit_test_reachable")
-                or t.get("blocked_hit_test_point_count",0)>0 or t.get("clipping_ancestors")):
-                compact_targets.append(pick(t,("index","tag","role","text","box","hitbox_at_least_44x44","hit_test_reachable","hit_test_status","blocked_hit_test_point_count","clipping_ancestors")))
+            is_mobile_profile = profile.get("form_factor") in {"mobile","tablet"}
+            if is_mobile_profile and (not t.get("hitbox_at_least_44x44") or not t.get("hit_test_reachable")
+                or t.get("blocked_hit_test_point_count",0)>0):
+                compact_targets.append(pick(t,("index","tag","role","text","box","hitbox_at_least_44x44","hit_test_reachable","hit_test_status","blocked_hit_test_point_count")))
         header_targets=[t for t in targets if float((t.get("box") or {}).get("y",99999))<260]
         header_ids={t.get("index") for t in header_targets}
         overlaps=[]
@@ -84,7 +84,7 @@ def build_reduced_packet(source):
       "design_freshness_evidence":source.get("design_freshness_evidence") or {},
       "mobile_layout_geometry":source.get("mobile_layout_geometry") or {},
       "phase1_layout_diagnostics":compact_phase1(source.get("phase1_layout_diagnostics") or {}),
-      "derived_image_region_metrics":compact_image_regions(derived.get("image_region_metrics") or {}),
+       
       "factor_evidence":{
         "factor_review_packet":compact_review,"factor_evidence_bridge":compact_bridge,
         "derived_visual_signals":pick(derived,("hero_render","desktop_hero_heading","measured_design_style","design_freshness_evidence")),
