@@ -995,8 +995,11 @@ def _deduplicate_prompt_evidence(value, path="$", seen=None):
     if seen is None:
         seen = {}
     if isinstance(value, (dict, list)):
+        # Keep each named view record explicit so the twelve-view inventory
+        # remains directly addressable; deduplicate only its repeated contents.
+        is_named_view_record = path.startswith("$.views.") and path.count(".") == 2
         serialized = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if len(serialized) >= 64:
+        if not is_named_view_record and len(serialized) >= 64:
             digest = __import__("hashlib").sha256(serialized.encode("utf-8")).hexdigest()
             canonical_path = seen.get(digest)
             if canonical_path is not None:
