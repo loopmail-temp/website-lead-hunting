@@ -12,16 +12,61 @@ def pick(obj, keys):
     return {k: obj[k] for k in keys if isinstance(obj,dict) and k in obj}
 
 def compact_view(v):
-    out=pick(v,("view","dimensions_px","ocr_text","regional_ocr_text","ocr_word_count","ocr_mean_confidence","typography","pixel_metrics"))
+    out=pick(v,("view","dimensions_px","ocr_text","regional_ocr_text","ocr_word_count","ocr_mean_confidence","typography","pixel_metrics","limits"))
     crops=[pick(x,("crop_id","bounds_px","ocr_text","ocr_word_count","ocr_mean_confidence","viewport_px","parent_view")) for x in v.get("regional_crops",[])]
     if crops: out["regional_crops"]=crops
     return out
 
 def compact_dom(s):
-    out=pick(s,("title","url","viewport","layout_viewport","visual_viewport","device_pixel_ratio","document","body_text","footer_text","headings","navs","navigation_inventory","sections","image_count","loaded_image_count","failed_image_count","pending_image_count","geometrically_visible_image_count","http_status","menu_expansion_test","emulation_profile"))
-    out["failed_image_records"]=[pick(x,("alt","src","rendered","naturalWidth","naturalHeight","load_status","complete","geometrically_visible")) for x in s.get("images",[]) if x.get("load_status")=="failed"]
-    out["text_blocks"]=[pick(x,("text","tag","box","fontSize","fontFamily","fontWeight","lineHeight","color","effectiveBackground","contrastRatio","section","source")) for x in s.get("text_blocks",[])]
+    out=pick(s,("title","url","viewport","layout_viewport","visual_viewport","device_pixel_ratio","document","body_background","body_text","footer_text","headings","navs","navigation_inventory","sections","image_count","loaded_image_count","failed_image_count","pending_image_count","geometrically_visible_image_count","http_status","menu_expansion_test","emulation_profile","css_background_images"))
+    out["images"]=[pick(x,("alt","src","rendered","naturalWidth","naturalHeight","load_status","complete","geometrically_visible","role","object_fit")) for x in s.get("images",[])]
+    out["links"]=[pick(x,("tag","text","href","type","role","ariaLabel","disabled","box","fontSize","fontFamily","fontWeight","lineHeight","letterSpacing","textTransform","textDecoration","color","background","effectiveBackground","contrastRatio","border","borderRadius","boxShadow","padding","margin","section")) for x in s.get("links",[])]
+    out["text_blocks"]=[pick(x,("text","tag","box","fontSize","fontFamily","fontWeight","lineHeight","letterSpacing","textTransform","color","background","effectiveBackground","contrastRatio","border","borderRadius","boxShadow","padding","margin","clientWidth","text_visibility","section","source")) for x in s.get("text_blocks",[])]
     return out
+
+def compact_structural(s):
+    return pick(s,("viewport","screen","visual_viewport","device_pixel_ratio","viewport_meta","document","headings","floating_accessibility_candidates","important_elements","accessibility_overlaps","bootstrap_resource_urls","bootstrap_markup_hints","bootstrap_dependency_evidence","bootstrap_resource_entries","http_status","failed_requests","runtime_errors","bootstrap_integrity_state","mobile_headline_clipping_candidates"))
+
+def compact_phase1(d):
+    profiles=[]
+    for item in d.get("profiles",[]):
+        profile=item.get("profile") or {}
+        targets=item.get("interactive_targets") or []
+        compact_targets=[]
+        for t in targets:
+            b=t.get("box") or {}
+            if (not t.get("hitbox_at_least_44x44") or not t.get("hit_test_reachable")
+                or t.get("blocked_hit_test_point_count",0)>0 or t.get("clipping_ancestors")):
+                compact_targets.append(pick(t,("index","tag","role","text","box","hitbox_at_least_44x44","hit_test_reachable","hit_test_status","blocked_hit_test_point_count","clipping_ancestors")))
+        header_targets=[t for t in targets if float((t.get("box") or {}).get("y",99999))<260]
+        header_ids={t.get("index") for t in header_targets}
+        overlaps=[]
+        for pair in item.get("overlap_samples",[]):
+            if pair.get("a") in header_ids and pair.get("b") in header_ids:
+                overlaps.append(pair)
+        landmarks=[pick(x,("tag","text","box")) for x in item.get("landmarks",[]) if x.get("tag") in {"HEADER","NAV","MAIN","H1","FOOTER","FORM"}]
+        profiles.append({
+          "profile":pick(profile,("name","form_factor","expected_viewport","actual")),
+          "viewport_meta":item.get("viewport_meta"),"document":item.get("document"),
+          "landmarks":landmarks,"interactive_target_count":item.get("interactive_target_count"),
+          "interactive_target_inventory_total":item.get("interactive_target_inventory_total"),
+          "interactive_target_sample_truncated":item.get("interactive_target_sample_truncated"),
+          "touch_target_summary":item.get("touch_target_summary"),
+          "below_threshold_or_blocked_targets":compact_targets,
+          "header_target_geometry":[pick(t,("index","tag","role","text","box","hitbox_at_least_44x44","hit_test_reachable","blocked_hit_test_point_count")) for t in header_targets],
+          "header_overlap_samples":overlaps,
+          "overlap_count":item.get("overlap_count"),"close_spacing_count":item.get("close_spacing_count"),
+          "measurement_status":item.get("measurement_status"),"validation":item.get("validation"),
+          "independent_verification":item.get("independent_verification"),
+          "diagnostic_only":item.get("diagnostic_only"),"scoring_eligibility":item.get("scoring_eligibility")})
+    return pick(d,("schema_version","capture_fingerprint","captured_at","diagnostic_only","scoring_eligibility","independent_verification","status","capture_binding","scoring_boundary")) | {"profiles":profiles}
+
+def compact_image_regions(m):
+    regions=[pick(x,("view","viewport","image_index","alt","src","object_fit","rendered_box_document_px","visible_crop_px","visible_coverage_ratio","quality_measurement_eligible","natural_dimensions_px","upscale_ratio","aspect_ratio_delta","cv","limits")) for x in m.get("regions",[])]
+    return pick(m,("status","mapping_diagnostics","region_count","quality_eligible_region_count","partial_region_count","minimum_visible_coverage_for_quality_metrics","site_median_sharpness_proxy","quality_review_candidates","blur_assessment","hero_placeholder_assessment","semantic_subject_analysis","limits")) | {"regions":regions}
+
+def compact_mobile_navigation(n):
+    return pick(n,("schema_version","activation_method","status","diagnostic_only","scoring_eligibility","provider_prompt_inclusion","score_aggregation_inclusion","viewport","initial_state","menu_control","expanded_state","submenu_states","navigation_depth","labels","disclosure_behavior","back_behavior","close_behavior","outcomes","screenshots","limits","replicate_id","replicate_observations","capture_fingerprint","capture_binding","ocr_dom_crosscheck"))
 
 def build_reduced_packet(source):
     views=source.get("views") or {}; dom=source.get("browser_dom_ground_truth") or {}
@@ -35,13 +80,17 @@ def build_reduced_packet(source):
       "capture_view_inventory":list(source.get("capture_view_inventory") or views.keys()),
       "views":{n:compact_view(views[n]) for n in VIEWS if n in views},
       "browser_dom_ground_truth":{n:compact_dom(dom[n]) for n in ("desktop","mobile") if n in dom},
-      "ocr_structural_checks":{n:pick((source.get("ocr_structural_checks") or {}).get(n) or {},("viewport","screen","visual_viewport","device_pixel_ratio","viewport_meta","document","headings","important_elements","mobile_headline_clipping_candidates","http_status","failed_requests","runtime_errors","bootstrap_integrity_state")) for n in ("desktop","mobile")},
+      "ocr_structural_checks":{n:compact_structural((source.get("ocr_structural_checks") or {}).get(n) or {}) for n in ("desktop","mobile")},
+      "design_freshness_evidence":source.get("design_freshness_evidence") or {},
+      "mobile_layout_geometry":source.get("mobile_layout_geometry") or {},
+      "phase1_layout_diagnostics":compact_phase1(source.get("phase1_layout_diagnostics") or {}),
+      "derived_image_region_metrics":compact_image_regions(derived.get("image_region_metrics") or {}),
       "factor_evidence":{
         "factor_review_packet":compact_review,"factor_evidence_bridge":compact_bridge,
         "derived_visual_signals":pick(derived,("hero_render","desktop_hero_heading","measured_design_style","design_freshness_evidence")),
         "interaction_functional_audit":audit},
       "navigation_quality_evidence":source.get("navigation_quality_evidence") or {},
-      "mobile_navigation_interaction":source.get("mobile_navigation_interaction") or {},
+      "mobile_navigation_interaction":compact_mobile_navigation(source.get("mobile_navigation_interaction") or {}),
       "interpretation_rules":source.get("interpretation_rules") or [],
       "privacy":{"screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False}}
     sources={
