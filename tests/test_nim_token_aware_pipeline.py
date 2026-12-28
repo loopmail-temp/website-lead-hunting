@@ -78,6 +78,72 @@ class TokenAwarePipelineTests(unittest.TestCase):
         self.assertGreater(len(canonical_atoms), 2)
         self.assertTrue(all("ev_shared" in batch["dependency_groups"] for batch in shared_batches))
 
+    def test_captured_factor_evidence_bridge_aliases_split_and_reconstruct_losslessly(self):
+        # Mirrors the captured Creative Stone bridge structure: nested viewport
+        # observations, long OCR strings, service-context term arrays, and scoring
+        # evidence. The production packet carries this bridge at both paths.
+        bridge = {
+            "schema_version": "factor-evidence-bridge-v1",
+            "hero_imagery": {
+                "status": "captioned",
+                "candidate_count": 13,
+                "by_viewport": {
+                    "desktop": {
+                        "status": "observed",
+                        "captions": ["stone patio and pool " * 180],
+                        "service_relevance_evidence": {
+                            "state": "service_context_alignment_detected",
+                            "matched_context_terms": ["stone"],
+                            "service_context_terms": [
+                                f"captured service context term {i:03d} " * 4
+                                for i in range(260)
+                            ],
+                        },
+                        "ocr_text": "CREATIVE CARPENTRY " * 2400,
+                    },
+                    "mobile": {
+                        "status": "observed",
+                        "captions": ["mobile hero " * 120],
+                    },
+                },
+            },
+            "image_quality": {
+                "review_items": [
+                    {"source_path": f"local_image_asset_evidence[{i}]", "state": "observed"}
+                    for i in range(180)
+                ],
+            },
+            "interactions": {"observations": [{"kind": "navigation", "state": "observed"}] * 80},
+            "privacy": {"observations": [{"kind": "policy_link", "state": "present"}]},
+            "scoring": {
+                "factor_evidence": {
+                    "hero": {"evidence_paths": ["views.desktop_top", "hero_visual_evidence"]},
+                    "layout": {"evidence_paths": ["views.mobile_top", "mobile_layout_geometry"]},
+                },
+            },
+        }
+        packet = {
+            "factor_evidence_bridge": copy.deepcopy(bridge),
+            "derived_visual_signals": {
+                "factor_evidence_bridge": copy.deepcopy(bridge),
+            },
+            "views": {"desktop_top": {"ocr_text": "independent captured OCR"}},
+        }
+        batches = partition_evidence_packet(packet, max_tokens=12000, reserved_tokens=2000)
+        self.assertGreater(len(batches), 2)
+        self.assertTrue(all(batch["estimated_prompt_tokens"] <= 12000 for batch in batches))
+        bridge_atoms = [
+            atom for batch in batches for atom in batch["atoms"]
+            if atom["path"][:1] == ["factor_evidence_bridge"]
+            or atom["path"][:2] == ["derived_visual_signals", "factor_evidence_bridge"]
+        ]
+        self.assertGreater(len(bridge_atoms), 20)
+        restored = reconstruct_evidence_packet(batches, source_packet=packet)
+        self.assertEqual(restored, packet)
+        self.assertEqual(restored["factor_evidence_bridge"],
+                         restored["derived_visual_signals"]["factor_evidence_bridge"])
+        self.assertEqual(packet_sha256(restored), packet_sha256(packet))
+
     def test_partition_respects_token_budget_and_reconstructs_exactly(self):
         packet = self.fixture()
         batches = partition_evidence_packet(packet, max_tokens=1800, reserved_tokens=300)
