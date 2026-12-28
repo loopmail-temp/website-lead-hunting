@@ -1215,6 +1215,121 @@ def evidence_size_audit(packet: dict) -> dict:
     }
 
 
+def build_nim_prompt_packet(packet: dict) -> dict:
+    """Build a lossless prompt projection; the original packet remains the audit record.
+
+    Only omit fields proven to be diagnostic-only or exactly derivable from retained
+    OCR word records. Any mismatch fails closed instead of silently dropping data.
+    """
+    import copy
+    import hashlib
+
+    source = copy.deepcopy(packet or {})
+    source_json = json.dumps(source, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    source_digest = hashlib.sha256(source_json.encode("utf-8")).hexdigest()
+    excluded = []
+    derived_omissions = []
+
+    diagnostics = source.get("phase1_layout_diagnostics")
+    if diagnostics is not None:
+        if (not isinstance(diagnostics, dict)
+                or diagnostics.get("diagnostic_only") is not True
+                or diagnostics.get("scoring_eligibility") != "diagnostic_only"):
+            raise ValueError(
+                "Refusing to omit phase1_layout_diagnostics without explicit diagnostic_only "
+                "and scoring_eligibility markers."
+            )
+        diagnostic_json = json.dumps(
+            diagnostics, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        excluded.append({
+            "path": ["phase1_layout_diagnostics"],
+            "sha256": hashlib.sha256(diagnostic_json.encode("utf-8")).hexdigest(),
+            "reason": "explicitly diagnostic_only; retained in the original audit packet",
+        })
+        source.pop("phase1_layout_diagnostics")
+
+    views = source.get("views") or {}
+    if not isinstance(views, dict):
+        raise ValueError("Prompt projection expected views to be an object.")
+
+    for view_id, view in views.items():
+        if not isinstance(view, dict):
+            raise ValueError(f"Prompt projection found a malformed view: {view_id}")
+        words = view.get("ocr_words")
+        if "ocr_text" in view:
+            if not isinstance(words, list):
+                raise ValueError(f"Cannot verify derived OCR text without ocr_words: {view_id}")
+            reconstructed = " ".join(
+                str(item.get("text") or "") for item in words if isinstance(item, dict)
+            )
+            if any(not isinstance(item, dict) for item in words) or reconstructed != view["ocr_text"]:
+                raise ValueError(f"Derived OCR text does not match retained OCR words: {view_id}")
+            view.pop("ocr_text")
+            derived_omissions.append(f"$.views.{view_id}.ocr_text")
+
+        crops = view.get("regional_crops") or []
+        if not isinstance(crops, list):
+            raise ValueError(f"Prompt projection found malformed regional crops: {view_id}")
+        regional_parts = []
+        regional_seen = set()
+        for crop_index, crop in enumerate(crops):
+            if not isinstance(crop, dict):
+                raise ValueError(f"Prompt projection found malformed regional crop: {view_id}")
+            crop_words = crop.get("ocr_words")
+            if "ocr_text" in crop:
+                if not isinstance(crop_words, list):
+                    raise ValueError(
+                        f"Cannot verify derived regional OCR text without crop words: {view_id}"
+                    )
+                reconstructed_crop = " ".join(
+                    str(item.get("text") or "")
+                    for item in crop_words if isinstance(item, dict)
+                )
+                if (any(not isinstance(item, dict) for item in crop_words)
+                        or reconstructed_crop != crop["ocr_text"]):
+                    raise ValueError(
+                        f"Derived regional OCR text does not match retained words: {view_id}"
+                    )
+                crop.pop("ocr_text")
+                derived_omissions.append(
+                    f"$.views.{view_id}.regional_crops[{crop_index}].ocr_text"
+                )
+            if isinstance(crop_words, list):
+                for item in crop_words:
+                    if not isinstance(item, dict):
+                        raise ValueError(f"Malformed regional OCR word record: {view_id}")
+                    token = str(item.get("text") or "")
+                    key = re.sub(r"[^a-z0-9]+", "", token.casefold())
+                    if key and key not in regional_seen:
+                        regional_seen.add(key)
+                        regional_parts.append(token)
+
+        if "regional_ocr_text" in view:
+            if not all(
+                isinstance(crop, dict) and isinstance(crop.get("ocr_words"), list)
+                for crop in crops
+            ):
+                raise ValueError(
+                    f"Cannot verify derived regional OCR summary without all crop words: {view_id}"
+                )
+            if " ".join(regional_parts) != view["regional_ocr_text"]:
+                raise ValueError(
+                    f"Derived regional OCR summary does not match retained crop words: {view_id}"
+                )
+            view.pop("regional_ocr_text")
+            derived_omissions.append(f"$.views.{view_id}.regional_ocr_text")
+
+    source["$prompt_projection"] = {
+        "schema_version": "nim-prompt-projection-v1",
+        "source_packet_sha256": source_digest,
+        "excluded_diagnostic_fields": excluded,
+        "omitted_derived_ocr_fields": derived_omissions,
+        "original_evidence_retained_in_audit_artifact": True,
+    }
+    return source
+
+
 def compact_evidence_packet(packet: dict) -> dict:
     """Preserve every value and location; replace only exact repeats with canonical references."""
     prompt_packet = dict(packet or {})
@@ -1589,7 +1704,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     raw_packet_chars = len(json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
     CURRENT_RAW_PACKET = packet
     from nim_token_aware_pipeline import normalize_json_packet
-    CURRENT_PACKET = normalize_json_packet(compact_evidence_packet(packet))
+    prompt_packet = build_nim_prompt_packet(packet)
+    CURRENT_PACKET = normalize_json_packet(compact_evidence_packet(prompt_packet))
     CURRENT_EVIDENCE_TEXT = json.dumps(CURRENT_PACKET, ensure_ascii=False, separators=(",", ":"))
     CURRENT_AUDIT = audit
     CURRENT_API_KEY = api_key
@@ -1613,8 +1729,11 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         request_audit = []
         usages = []
         models = []
-        # Smaller input partitions keep extraction output bounded as well.
-        max_prompt_tokens = EVIDENCE_BATCH_MAX_PROMPT_TOKENS
+        # The configured ceiling is the total request budget: prompt plus the full
+        # 64k completion allowance. Reserve fixed prompt/system/template overhead
+        # separately so partitioning cannot fill the completion budget with input.
+        max_request_tokens = EVIDENCE_BATCH_MAX_PROMPT_TOKENS
+        max_prompt_tokens = max_request_tokens - EVIDENCE_BATCH_COMPLETION_TOKENS
         reserved_prompt_tokens = 30_000
 
         def record_usage(payload, request_kind, batch_index=None):
