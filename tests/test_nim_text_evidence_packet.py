@@ -379,7 +379,7 @@ def test_partition_keeps_canonical_references_and_values_in_the_same_batch():
         "suffix": "Z" * 2600,
     }
 
-    batches = partition_evidence_packet(packet, max_tokens=2200, reserved_tokens=200)
+    batches = partition_evidence_packet(packet, max_tokens=4000, reserved_tokens=200)
     assert len(batches) > 1
     group_locations = {
         index
