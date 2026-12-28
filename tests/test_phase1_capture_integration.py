@@ -53,7 +53,7 @@ def test_phase1_capture_collector_marks_missing_viewport_meta_inconclusive():
 
 def test_phase1_diagnostics_are_preserved_in_lossless_provider_packet():
     marker = "DO_NOT_DISCARD_PHASE1_LAYOUT_DIAGNOSTICS"
-    diagnostic = {"secret_marker": marker, "diagnostic_only": True}
+    diagnostic = {"secret_marker": marker, "diagnostic_only": True, "measurement_details": ["layout evidence " * 20 for _ in range(8)]}
     packet = {
         "evidence_mode": "ocr_dom_cv_text_only",
         "candidate_id": "fixture",
