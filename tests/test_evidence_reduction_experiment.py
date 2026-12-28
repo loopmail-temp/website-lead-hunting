@@ -50,6 +50,11 @@ class EvidenceReductionTests(unittest.TestCase):
         self.assertNotIn("image_region_metrics",reduced["factor_evidence"]["derived_visual_signals"])
 
     def test_production_cue_inventory_is_complete_and_known_gaps_are_explicit(self):
+        from evidence_cue_sufficiency_audit import audit
+        result = audit({}, {})
+        self.assertEqual(result["cue_count"], 58)
+        self.assertIn("structural_paths_present_only", {row["status"] for row in result["cue_rows"]})
+        self.assertIn("not semantic proof", result["method_limit"])
         result=audit({}, {})
         self.assertEqual(result["cue_count"],58)
         self.assertTrue(result["all_cues_mapped"])
