@@ -32,6 +32,19 @@ class ValueRefinementTests(unittest.TestCase):
         row=build_value_refinement(source)["overlap_identity_review"][0]
         self.assertEqual(row["classification"],"identity_or_relationship_unavailable_do_not_call_collision")
 
+    def test_hero_ocr_and_live_dom_text_are_separate_evidence(self):
+        source={"factor_evidence_bridge":{"hero_imagery":{"by_viewport":{
+            "desktop":{"rendered_box_px":{"x":0,"y":50,"width":1440,"height":800},
+                "ocr_status":"complete","ocr_text":"SLOGAN CONTACT US","ocr_word_box_area_percent":16.1}}}},
+            "browser_dom_ground_truth":{"desktop":{"headings":[{"text":"Page H1","box":{"x":10,"y":900,"width":1000,"height":40}}],
+                "links":[{"tag":"A","text":"CONTACT US","box":{"x":600,"y":700,"width":170,"height":40}}]}},
+            "derived_visual_signals":{"desktop_hero_heading":{"dom_heading_text":"Page H1"}}}
+        row=build_value_refinement(source)["hero_text_provenance"]["desktop"]
+        self.assertEqual(row["hero_ocr_status"],"complete")
+        self.assertEqual(len(row["dom_text_intersecting_hero"]),1)
+        self.assertEqual(row["dom_text_intersecting_hero"][0]["text"],"CONTACT US")
+        self.assertTrue(row["visual_confirmation_required"])
+
     def test_navigation_timeouts_remain_inconclusive(self):
         source={"interaction_functional_audit":{"viewports":[{"viewport":{"name":"mobile"},
             "control_inventory_count":10,"same_origin_click_tests":[
