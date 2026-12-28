@@ -75,6 +75,26 @@ class EvidenceReductionTests(unittest.TestCase):
         self.assertEqual(by_id["small_tap_targets"]["status"],"source_packet_insufficient")
         self.assertIn("interactions",result["factor_level_evidence"])
 
+    def test_reduced_packet_embeds_value_level_provenance_review(self):
+        packet=self.sample()
+        packet["browser_dom_ground_truth"]["mobile"]["text_blocks"]=[
+            {"text":"Hello","tag":"P","box":{"x":1,"y":1,"width":40,"height":12},
+             "color":"rgb(0, 0, 0)","effectiveBackground":"rgb(255, 255, 255)","contrastRatio":21.0}]
+        packet["phase1_layout_diagnostics"]={"profiles":[{"profile":{"name":"mobile390","form_factor":"mobile",
+            "actual":{"inner_width":390,"inner_height":844}},
+            "interactive_target_inventory_total":2,
+            "interactive_targets":[
+                {"index":0,"tag":"A","box":{"x":10,"y":10,"width":30,"height":20},"hitbox_at_least_44x44":False},
+                {"index":1,"tag":"A","box":{"x":10,"y":900,"width":30,"height":20},"hitbox_at_least_44x44":False}],
+            "overlap_samples":[]}]}
+        packet["ocr_structural_checks"]={"mobile":{"viewport":{"width":390,"height":844},
+            "headings":[{"text":"H1","scrollHeight":50,"clientHeight":48,"overflow":"visible"}]}}
+        reduced,_=build_reduced_packet(packet)
+        self.assertIn("value_level_evidence",reduced)
+        self.assertEqual(reduced["value_level_evidence"]["viewport_target_visibility"][0]["viewport_intersecting_count"],1)
+        self.assertEqual(reduced["value_level_evidence"]["headline_geometry"]["mobile"][0]["clipping_evidence"],"not_established")
+        self.assertEqual(reduced["value_level_evidence"]["contrast"]["mobile"]["samples"][0]["recomputed_ratio"],21.0)
+
     def test_offline_experiment_never_scores_or_calls_nim(self):
         _,audit=build_reduced_packet(self.sample())
         self.assertEqual(audit["nim_requests_made"],0)
