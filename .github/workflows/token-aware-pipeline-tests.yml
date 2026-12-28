@@ -13,7 +13,7 @@ jobs:
   offline-tests:
     runs-on: ubuntu-24.04
     env:
-      # Make repository packages and top-level tools modules importable during pytest collection.
+      # Expose repository packages and top-level tools modules to the full offline test suite.
       PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/tools
       # Deliberately empty: this suite must never be able to call NVIDIA NIM.
       NVIDIA_NIM_API_KEY: ""
