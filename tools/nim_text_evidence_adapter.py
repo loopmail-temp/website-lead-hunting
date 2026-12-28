@@ -968,215 +968,28 @@ def reconcile_design_freshness_consistency(cue_answers: dict, justification: str
 
 
 
-def _bounded_prompt_value(value, depth: int = 0):
-    """Bound nested evidence objects before serialization into a provider prompt."""
-    if depth >= 7:
-        return "[nested evidence omitted at prompt boundary]"
-    if isinstance(value, dict):
-        return {str(key)[:100]: _bounded_prompt_value(item, depth + 1)
-                for key, item in list(value.items())[:36]}
-    if isinstance(value, (list, tuple)):
-        return [_bounded_prompt_value(item, depth + 1) for item in list(value)[:8]]
-    if isinstance(value, str):
-        return value[:320]
-    if isinstance(value, (int, float, bool)) or value is None:
-        return value
-    return str(value)[:240]
-
-
-
-def _deduplicate_prompt_evidence(value, path="$", seen=None):
-    """Replace repeated exact objects with lossless references to their first occurrence.
-
-    Array positions are retained, so repeated observations still contribute to counts.
-    Only exact, structurally identical dict/list values are referenced; unique evidence
-    and all scalar values remain unchanged.
-    """
-    if seen is None:
-        seen = {}
-    if isinstance(value, (dict, list)):
-        # Keep each named view record explicit so the twelve-view inventory
-        # remains directly addressable; deduplicate only its repeated contents.
-        is_named_view_record = path.startswith("$.views.") and path.count(".") == 2
-        serialized = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if not is_named_view_record and len(serialized) >= 64:
-            digest = __import__("hashlib").sha256(serialized.encode("utf-8")).hexdigest()
-            canonical_path = seen.get(digest)
-            if canonical_path is not None:
-                return {"$evidence_ref": canonical_path}
-            seen[digest] = path
-        if isinstance(value, dict):
-            return {
-                key: _deduplicate_prompt_evidence(item, f"{path}.{key}", seen)
-                for key, item in value.items()
-            }
-        return [
-            _deduplicate_prompt_evidence(item, f"{path}[{index}]", seen)
-            for index, item in enumerate(value)
-        ]
-    return value
-
-
 def compact_evidence_packet(packet: dict) -> dict:
-    """Build a compact prompt projection; retain the complete packet in artifacts."""
-    compact_views = {}
-    for view_name, view in (packet.get("views") or {}).items():
-        words = [item for item in (view.get("ocr_words") or []) if isinstance(item, dict)]
-        # Stratify by vertical page region and word height so small body copy,
-        # not just large headings, survives prompt compaction.
-        bands = [[] for _ in range(4)]
-        dimensions = view.get("dimensions_px") or [1, 1]
-        page_height = max(1, int(dimensions[1] if len(dimensions) > 1 else 1))
-        for word in words:
-            box = word.get("box_px") or [0, 0, 0, 0]
-            y = int(box[1] if len(box) > 1 else 0)
-            bands[min(3, max(0, int(4 * y / page_height)))].append(word)
-        selected, seen = [], set()
-        for band in bands:
-            if not band:
-                continue
-            candidates = [
-                sorted(band, key=lambda x: -float(x.get("confidence") or 0))[:4],
-                sorted(band, key=lambda x: -int((x.get("box_px") or [0,0,0,0])[3] or 0))[:4],
-                sorted(band, key=lambda x: int((x.get("box_px") or [0,0,0,0])[3] or 0))[:4],
-            ]
-            for group in candidates:
-                for word in group:
-                    key = (str(word.get("text") or ""), tuple(word.get("box_px") or []))
-                    if key not in seen:
-                        selected.append(word)
-                        seen.add(key)
-        selected.sort(key=lambda item: ((item.get("box_px") or [0, 0, 0, 0])[1],
-                                        (item.get("box_px") or [0, 0, 0, 0])[0]))
-        selected = selected[:100]
-        metrics = view.get("pixel_metrics") or {}
-        typography = view.get("typography") or {}
-        # Keep all semantic regions represented, but do not send both the
-        # concatenated regional transcript and each crop transcript: that
-        # duplicated the same overlapping words and inflated the NIM prompt.
-        # Preserve crop identity, bounds, word count, confidence, and a short
-        # local transcript so NIM can attribute evidence to the right region.
-        regional_crops = []
-        for crop in (view.get("regional_crops") or []):
-            if not isinstance(crop, dict):
-                continue
-            regional_crops.append({
-                "crop_id": crop.get("crop_id"),
-                "bounds_px": crop.get("bounds_px"),
-                "ocr_word_count": crop.get("ocr_word_count", 0),
-                "ocr_mean_confidence": crop.get("ocr_mean_confidence", 0),
-                "ocr_text": str(crop.get("ocr_text") or "")[:300],
-            })
-        compact_views[view_name] = {
-            "dimensions_px": view.get("dimensions_px"),
-            "ocr_text": str(view.get("ocr_text") or "")[:1200],
-            "ocr_word_count": view.get("ocr_word_count"),
-            "ocr_mean_confidence": view.get("ocr_mean_confidence"),
-            "ocr_words": selected[:8],
-            "regional_crop_count": view.get("regional_crop_count", 0),
-            "regional_crops": regional_crops,
-            "typography": {key: typography.get(key) for key in (
-                "median_word_height_px", "largest_word_height_px",
-                "small_word_count_le_12px", "large_word_count_ge_18px")},
-            "pixel_metrics": {key: metrics.get(key) for key in (
-                "mean_brightness", "brightness_stddev", "laplacian_variance_sharpness_proxy",
-                "edge_density", "mean_saturation", "estimated_low_detail_share",
-                "dominant_colors", "horizontal_bands")},
-            "limits": view.get("limits"),
-        }
-    compact_dom = {}
-    scalar_fields = ("title", "url", "viewport", "document", "http_status", "body_background")
-    for viewport, snapshot in (packet.get("browser_dom_ground_truth") or {}).items():
-        item = {key: snapshot.get(key) for key in scalar_fields if key in snapshot}
-        item["body_text"] = str(snapshot.get("body_text") or "")[:2400]
-        item["footer_text"] = str(snapshot.get("footer_text") or "")[:900]
-        item["text_blocks"] = [
-            {key: block.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "lineHeight", "fontWeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "padding", "margin", "clientWidth")}
-            for block in (snapshot.get("text_blocks") or [])[:8] if isinstance(block, dict)]
-        for key in ("image_count", "loaded_image_count", "failed_image_count"):
-            item[key] = snapshot.get(key)
-        item["headings"] = [
-            {key: heading.get(key) for key in ("tag", "text", "box", "fontSize", "fontFamily", "fontWeight", "lineHeight", "letterSpacing", "textTransform", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "parentStyle")}
-            for heading in (snapshot.get("headings") or [])[:8] if isinstance(heading, dict)]
-        item["navs"] = [
-            {"text": nav.get("text"), "box": nav.get("box"), "fontFamily":nav.get("fontFamily"), "fontSize":nav.get("fontSize"), "color":nav.get("color"), "background":nav.get("background"), "border":nav.get("border"), "borderRadius":nav.get("borderRadius"), "boxShadow":nav.get("boxShadow"),
-             "links": [{"text": link.get("text"), "box": link.get("box")}
-                       for link in (nav.get("links") or [])[:8] if isinstance(link, dict)]}
-            for nav in (snapshot.get("navs") or [])[:4] if isinstance(nav, dict)]
-        item["links"] = [
-            {key: link.get(key) for key in ("tag", "text", "type", "box", "fontSize", "fontFamily", "fontWeight", "color", "background", "effectiveBackground", "contrastRatio", "border", "borderRadius", "boxShadow", "padding", "cursor", "disabled", "ariaExpanded")}
-            for link in (snapshot.get("links") or [])[:10] if isinstance(link, dict)]
-        item["images"] = [
-            {key: image.get(key) for key in ("alt", "src", "naturalWidth", "naturalHeight", "rendered", "objectFit", "loading", "complete")}
-            for image in (snapshot.get("images") or [])[:8] if isinstance(image, dict)]
-        item["css_background_images"] = [
-            {key: bg.get(key) for key in ("tag", "className", "backgroundSize", "box")}
-            for bg in (snapshot.get("css_background_images") or [])[:18] if isinstance(bg, dict)]
-        item["sections"] = [
-            {key: section.get(key) for key in ("tag", "id", "className", "text", "box", "fontSize", "fontFamily", "color", "background", "border", "borderRadius", "boxShadow", "padding", "margin")}
-            for section in (snapshot.get("sections") or [])[:8] if isinstance(section, dict)]
-        item["videos"] = [
-            {key: video.get(key) for key in ("box", "width", "height", "hasSource")}
-            for video in (snapshot.get("videos") or [])[:6] if isinstance(video, dict)]
-        compact_dom[viewport] = item
-    capture_metadata = dict(packet.get("capture_metadata") or {})
-    # Keep capture provenance, but strip Phase 1 measurements at every manifest
-    # location: the top-level diagnostic object and the per-device capture metrics.
-    capture_metadata.pop("phase1_layout_diagnostics", None)
-    for device in ("desktop", "mobile"):
-        device_record = capture_metadata.get(device)
-        if isinstance(device_record, dict):
-            device_record = dict(device_record)
-            metrics = dict(device_record.get("metrics") or {})
-            metrics.pop("phase1_layout_diagnostics", None)
-            device_record["metrics"] = metrics
-            capture_metadata[device] = device_record
-    compact_packet = {
-        "evidence_mode": packet.get("evidence_mode"),
-        "screenshots_sent_to_nim": False,
-        "image_payloads_sent_to_nim": False,
-        "candidate_id": packet.get("candidate_id"),
-        "business_name": packet.get("business_name"),
-        # Keep canonical factor/navigation/interaction records before metadata
-        # and derived summaries that may contain exact copies of those records.
-        "factor_evidence_bridge": _bounded_prompt_value(packet.get("factor_evidence_bridge") or {}),
-        "navigation_quality_evidence": _bounded_prompt_value(packet.get("navigation_quality_evidence") or {}),
-        "mobile_navigation_interaction": _bounded_prompt_value(packet.get("mobile_navigation_interaction") or {}),
-        "interaction_functional_audit": _bounded_prompt_value(packet.get("interaction_functional_audit") or {}),
-        "capture_metadata": _bounded_prompt_value(capture_metadata),
-        "views": compact_views,
-        "browser_dom_ground_truth": _bounded_prompt_value(compact_dom),
-        "interpretation_rules": _bounded_prompt_value(packet.get("interpretation_rules") or []),
-        "derived_visual_signals": _bounded_prompt_value(packet.get("derived_visual_signals") or {}),
-        "ocr_structural_checks": _bounded_prompt_value(packet.get("ocr_structural_checks") or {}),
-        "mobile_layout_geometry": _bounded_prompt_value(packet.get("mobile_layout_geometry") or {}),
-        "capture_view_inventory": packet.get("capture_view_inventory") or list(compact_views),
-    }
-    return _deduplicate_prompt_evidence(compact_packet)
+    """Preserve all evidence and replace only exact repeated structures with references."""
+    prompt_packet = dict(packet or {})
+    prompt_packet["screenshots_sent_to_nim"] = False
+    prompt_packet["image_payloads_sent_to_nim"] = False
+    views = prompt_packet.get("views") or {}
+    prompt_packet["capture_view_inventory"] = (
+        prompt_packet.get("capture_view_inventory") or list(views)
+    )
+    return _deduplicate_prompt_evidence(prompt_packet)
 
 
 def compact_card_evidence_text() -> str:
-    """Focused packet for the narrow service-card-density check."""
+    """Lossless view/DOM evidence projection for the focused card-density follow-up."""
     packet = CURRENT_PACKET
-    views = {}
-    for name in ("desktop_top", "desktop_mid", "desktop_lower", "mobile_top", "mobile_mid"):
-        view = (packet.get("views") or {}).get(name) or {}
-        views[name] = {"ocr_text": str(view.get("ocr_text") or "")[:1000],
-                       "ocr_word_count": view.get("ocr_word_count"),
-                       "ocr_words": (view.get("ocr_words") or [])[:12]}
-    dom = {}
-    for viewport, snapshot in (packet.get("browser_dom_ground_truth") or {}).items():
-        dom[viewport] = {
-            "body_text": str(snapshot.get("body_text") or "")[:1200],
-            "headings": (snapshot.get("headings") or [])[:10],
-            "sections": (snapshot.get("sections") or [])[:10],
-            "images": (snapshot.get("images") or [])[:12],
-            "css_background_images": (snapshot.get("css_background_images") or [])[:8],
-        }
-    return json.dumps({"candidate_id": packet.get("candidate_id"),
-                       "business_name": packet.get("business_name"),
-                       "views": views, "browser_dom_ground_truth": dom},
-                      ensure_ascii=False, separators=(",", ":"))
+    evidence = {
+        "candidate_id": packet.get("candidate_id"),
+        "business_name": packet.get("business_name"),
+        "views": packet.get("views") or {},
+        "browser_dom_ground_truth": packet.get("browser_dom_ground_truth") or {},
+    }
+    return json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))
 
 
 def _vision_content(prompt: str, state: dict, assets: dict) -> tuple[list[dict], list[str]]:
