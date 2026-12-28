@@ -1031,9 +1031,20 @@ def _build_canonical_evidence_registry(packet):
     """Select repeated, non-overlapping structures and store each canonical value once."""
     counts, first_values, occurrences = _collect_evidence_candidates(packet)
     repeated = [digest for digest, count in counts.items() if count > 1]
-    repeated.sort(key=lambda digest: min(
-        path.count(".") + path.count("[") for path in occurrences[digest]
-    ))
+
+    def parent_priority(digest):
+        paths = occurrences[digest]
+        nested_candidates = sum(
+            1 for other in repeated if other != digest
+            for other_path in occurrences[other]
+            if any(_path_is_descendant(other_path, parent_path) for parent_path in paths)
+        )
+        shallowest = min(path.count(".") + path.count("[") for path in paths)
+        return (-nested_candidates, shallowest)
+
+    # Prefer repeated parents before their repeated descendants, including when
+    # a descendant also occurs independently elsewhere in the packet.
+    repeated.sort(key=parent_priority)
     selected = {}
     selected_paths = []
     for digest in repeated:
@@ -1044,6 +1055,23 @@ def _build_canonical_evidence_registry(packet):
             continue
         canonical_path = paths[0]
         canonical_id = "ev_" + digest[:24]
+        record = {"canonical_path": canonical_path, "sha256": digest,
+                  "value": first_values[digest]}
+        registry_cost = len(json.dumps(canonical_id)) + 1 + len(
+            json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        )
+        reference_cost = sum(len(json.dumps({
+            "$evidence_ref": canonical_id,
+            "$occurrence_path": path,
+            "$canonical_path": canonical_path,
+            "$sha256": digest,
+        }, ensure_ascii=False, separators=(",", ":"))) for path in paths)
+        original_cost = len(json.dumps(first_values[digest], ensure_ascii=False,
+                                       separators=(",", ":"))) * len(paths)
+        # Never replace a repeat unless its registry plus all references is
+        # smaller than retaining the original occurrences.
+        if registry_cost + reference_cost >= original_cost:
+            continue
         selected[digest] = {
             "id": canonical_id,
             "canonical_path": canonical_path,
