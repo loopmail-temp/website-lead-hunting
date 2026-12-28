@@ -141,6 +141,49 @@ def test_pilot_selects_psm11_and_retains_psm6_as_alternative(tmp_path: Path):
     assert view["regional_crops"][0]["region_type"] == "fixed_viewport_band_not_semantic_element"
 
 
+
+def test_ocr_payload_preserves_long_transcripts_all_words_and_alternate_passes(tmp_path: Path):
+    packet = _synthetic_packet()
+    view = packet["views"]["desktop_top"]
+    primary = [
+        {"text": f"primary_{index}_" + ("x" * 90), "confidence": 91.0,
+         "box_px": [index, 20, 40, 12], "ocr_pass": "psm11"}
+        for index in range(80)
+    ]
+    alternate = [
+        {"text": f"alternate_{index}", "confidence": 55.0,
+         "box_px": [index, 50, 40, 12], "ocr_pass": "psm6"}
+        for index in range(210)
+    ]
+    view["ocr_pass_observations"] = primary + alternate
+    view["ocr_words"] = primary
+    view["ocr_word_count"] = len(primary) + len(alternate)
+    crop_words = [
+        {"text": f"regional_{index}_" + ("y" * 24), "confidence": 82.0,
+         "box_px": [index, 70, 40, 12]}
+        for index in range(190)
+    ]
+    view["regional_crops"] = [{
+        "crop_id": "source_region", "bounds_px": [0, 0, 1440, 250],
+        "ocr_word_count": len(crop_words), "ocr_mean_confidence": 82.0,
+        "ocr_words": crop_words,
+        "ocr_text": " ".join(item["text"] for item in crop_words),
+    }]
+    for name in DERIVED_ONLY_VIEWS:
+        Image.new("RGB", (100, 100), "white").save(tmp_path / f"{name}.jpg")
+
+    prepared = _prepare_pilot_evidence(
+        packet, {}, _synthetic_manifest(), tmp_path
+    )
+    result = prepared["views"]["desktop_top"]
+    assert len(result["ocr_words"]) == 80
+    assert len(result["alternate_ocr_words"]) == 210
+    assert len(result["ocr_pass_observations"]) == 290
+    assert len(result["ocr_text"]) > 6000
+    assert len(result["alternate_ocr_text"].split()) == 210
+    assert len(result["regional_crops"][0]["ocr_words"]) == 190
+    assert len(result["regional_crops"][0]["ocr_text"]) > 3500
+
 def test_derived_contact_sheets_are_not_ocr_sources(tmp_path: Path):
     packet = _synthetic_packet()
     for name in DERIVED_ONLY_VIEWS:
