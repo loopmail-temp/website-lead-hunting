@@ -51,29 +51,29 @@ def test_phase1_capture_collector_marks_missing_viewport_meta_inconclusive():
     assert result["diagnostic_only"] is True
 
 
-def test_phase1_diagnostics_never_enter_compact_provider_packet():
-    marker = "DO_NOT_SEND_PHASE1_LAYOUT_DIAGNOSTICS"
+def test_phase1_diagnostics_are_preserved_in_lossless_provider_packet():
+    marker = "DO_NOT_DISCARD_PHASE1_LAYOUT_DIAGNOSTICS"
+    diagnostic = {"secret_marker": marker, "diagnostic_only": True}
     packet = {
         "evidence_mode": "ocr_dom_cv_text_only",
         "candidate_id": "fixture",
         "capture_metadata": {
             "capture_fingerprint": "abc123",
-            "phase1_layout_diagnostics": {"secret_marker": marker},
-            "desktop": {"metrics": {"phase1_layout_diagnostics": {"secret_marker": marker}, "scrollHeight": 2200}},
-            "mobile": {"metrics": {"phase1_layout_diagnostics": {"secret_marker": marker}, "scrollHeight": 1800}},
+            "phase1_layout_diagnostics": diagnostic,
+            "desktop": {"metrics": {"phase1_layout_diagnostics": diagnostic, "scrollHeight": 2200}},
+            "mobile": {"metrics": {"phase1_layout_diagnostics": diagnostic, "scrollHeight": 1800}},
         },
-        "phase1_layout_diagnostics": {"secret_marker": marker},
+        "phase1_layout_diagnostics": diagnostic,
         "views": {},
         "browser_dom_ground_truth": {},
     }
     compact = compact_evidence_packet(packet)
     serialized = json.dumps(compact)
-    assert marker not in serialized
-    assert "phase1_layout_diagnostics" not in compact
-    assert compact["capture_metadata"]["capture_fingerprint"] == "abc123"
-    assert "phase1_layout_diagnostics" not in compact["capture_metadata"]["desktop"]["metrics"]
-    assert "phase1_layout_diagnostics" not in compact["capture_metadata"]["mobile"]["metrics"]
+    assert marker in serialized
+    assert compact["phase1_layout_diagnostics"] == diagnostic
+    assert compact["capture_metadata"]["phase1_layout_diagnostics"] == diagnostic
     assert compact["capture_metadata"]["desktop"]["metrics"]["scrollHeight"] == 2200
+    assert compact["capture_metadata"]["mobile"]["metrics"]["scrollHeight"] == 1800
 
 
 def test_phase1_diagnostics_are_not_forwarded_by_factor_aggregation():
