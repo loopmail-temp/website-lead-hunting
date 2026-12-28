@@ -71,15 +71,17 @@ def test_phase1_diagnostics_are_preserved_in_lossless_provider_packet():
     serialized = json.dumps(compact)
     assert marker in serialized
     assert compact["capture_metadata"]["phase1_layout_diagnostics"] == diagnostic
-    assert compact["phase1_layout_diagnostics"] == {
-        "$evidence_ref": "$.capture_metadata.phase1_layout_diagnostics"
-    }
-    assert compact["capture_metadata"]["desktop"]["metrics"]["phase1_layout_diagnostics"] == {
-        "$evidence_ref": "$.capture_metadata.phase1_layout_diagnostics"
-    }
-    assert compact["capture_metadata"]["mobile"]["metrics"]["phase1_layout_diagnostics"] == {
-        "$evidence_ref": "$.capture_metadata.phase1_layout_diagnostics"
-    }
+    expected_canonical_path = "$.capture_metadata.phase1_layout_diagnostics"
+    for reference, occurrence_path in (
+        (compact["phase1_layout_diagnostics"], "$.phase1_layout_diagnostics"),
+        (compact["capture_metadata"]["desktop"]["metrics"]["phase1_layout_diagnostics"],
+         "$.capture_metadata.desktop.metrics.phase1_layout_diagnostics"),
+        (compact["capture_metadata"]["mobile"]["metrics"]["phase1_layout_diagnostics"],
+         "$.capture_metadata.mobile.metrics.phase1_layout_diagnostics"),
+    ):
+        assert reference["$evidence_ref"].startswith("ev_")
+        assert reference["$canonical_path"] == expected_canonical_path
+        assert reference["$occurrence_path"] == occurrence_path
     assert compact["capture_metadata"]["desktop"]["metrics"]["scrollHeight"] == 2200
     assert compact["capture_metadata"]["mobile"]["metrics"]["scrollHeight"] == 1800
 
