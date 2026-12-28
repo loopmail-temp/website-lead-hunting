@@ -38,6 +38,12 @@ def _flatten(value: Any, path: tuple, max_fragment_chars: int, atoms: list,
         atoms.append({"path": list(path), "value": value,
                       "dependency_group": str(value["$evidence_ref"])})
         return
+    if isinstance(value, dict) and value.get("schema_version") == "factor-evidence-bridge-v1":
+        atom = {"path": list(path), "value": value}
+        if dependency_group:
+            atom["dependency_group"] = dependency_group
+        atoms.append(atom)
+        return
     if len(path) == 2 and path[0] == "$canonical_evidence_objects":
         dependency_group = str(path[1])
     if isinstance(value, dict) and value:
