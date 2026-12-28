@@ -1,0 +1,65 @@
+# Offline evidence-reduction experiment — Creative Stone and Woodwork
+
+## Purpose
+
+Test whether the assessment can retain defensible factor evidence while removing repeated OCR transcripts, broad inventories, diagnostic-only payloads, and duplicated representations. This is an offline packet-projection experiment only.
+
+## Source
+
+- Capture: reusable assessment Run #134
+- Run: https://github.com/benspilker-yahoo/website-lead-hunting/actions/runs/52325682588
+- Artifact: `website-ocr-assessment-52325682588` (artifact ID `18062293862`)
+- Input: `evidence-full.json`
+- Target: Creative Stone and Woodwork
+
+## First-pass size comparison
+
+| Packet | Bytes |
+|---|---:|
+| Full captured evidence artifact JSON | 11,776,801 |
+| Losslessly deduplicated prompt packet (size audit) | 4,172,208 |
+| Factor-oriented candidate | 760,835 |
+
+The candidate is **81.76% smaller** than the already deduplicated packet and **93.54% smaller** than the full artifact JSON. The full artifact JSON includes pretty-printing and audit packaging, so the deduplicated-packet comparison is the more relevant payload comparison.
+
+## Evidence retained
+
+- All 12 existing desktop/mobile views, including scroll and bottom-detail views.
+- OCR text and regional OCR text, with crop identity and coordinates; duplicate word-level OCR passes are omitted.
+- Desktop/mobile DOM headings, navigation inventory, sections, representative text blocks, computed typography/contrast, and viewport facts.
+- Image counts and failed-image records.
+- Existing hero imagery, image-quality technical evidence, design-freshness evidence, and their human-review limitations.
+- Functional interaction outcomes, mobile nested-navigation evidence, transport health, and interpretation rules.
+- Explicit source paths for each required and optional factor in the generated audit.
+
+All five required factors have source sections present: hero imagery, design freshness, readability, mobile layout, and broken images. Both optional factors also have source sections: image quality and interactions.
+
+## Evidence intentionally excluded or collapsed
+
+- Repeated OCR word lists and overlapping OCR pass observations.
+- Broad duplicate DOM link/control inventories where navigation-specific evidence is retained.
+- Phase 1 diagnostic-only layout measurement inventories.
+- Duplicate copies of navigation, interaction, hero, and image-quality evidence already retained in their factor-oriented source.
+- Non-failed image records from the DOM inventory where the dedicated image-quality evidence remains available.
+
+## Integrity correction discovered during capture-only diagnostics
+
+Run #134 stopped before any NIM request because numeric dictionary keys in OCR typography histograms were converted to strings by JSON transport, while the in-memory reconstruction comparison expected integer keys. The pipeline now normalizes the packet to its JSON transport representation before partitioning. A regression test covers numeric histogram keys. This does not weaken the reconstruction hash check.
+
+## Validation and limits
+
+- Offline CI run #29: successful; compile, partition/reconstruction/synthesis tests, and evidence-reduction tests all passed.
+- The experiment made **zero NIM requests**, sent **zero image payloads**, ran no evaluator, assigned no factor severities, and produced no score.
+- This establishes substantial size reduction and structural source coverage—not assessment equivalence. It does **not yet prove** the smaller packet would produce the same cue decisions or score. That requires a cue-by-cue evidence sufficiency review and, only if later authorized, a controlled paired assessment.
+
+## Reproduction
+
+Run the script against an extracted `evidence-full.json`:
+
+```bash
+python tools/evidence_reduction_experiment.py \
+  --input /path/to/evidence-full.json \
+  --output-dir /path/to/reduced-output
+```
+
+The script is offline and score-neutral. Its output is experimental and must not replace the production packet until equivalence is established.
