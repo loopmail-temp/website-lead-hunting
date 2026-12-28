@@ -985,6 +985,35 @@ def _bounded_prompt_value(value, depth: int = 0):
 
 
 
+def _deduplicate_prompt_evidence(value, path="$", seen=None):
+    """Replace repeated exact objects with lossless references to their first occurrence.
+
+    Array positions are retained, so repeated observations still contribute to counts.
+    Only exact, structurally identical dict/list values are referenced; unique evidence
+    and all scalar values remain unchanged.
+    """
+    if seen is None:
+        seen = {}
+    if isinstance(value, (dict, list)):
+        serialized = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if len(serialized) >= 256:
+            digest = __import__("hashlib").sha256(serialized.encode("utf-8")).hexdigest()
+            canonical_path = seen.get(digest)
+            if canonical_path is not None:
+                return {"$evidence_ref": canonical_path}
+            seen[digest] = path
+        if isinstance(value, dict):
+            return {
+                key: _deduplicate_prompt_evidence(item, f"{path}.{key}", seen)
+                for key, item in value.items()
+            }
+        return [
+            _deduplicate_prompt_evidence(item, f"{path}[{index}]", seen)
+            for index, item in enumerate(value)
+        ]
+    return value
+
+
 def compact_evidence_packet(packet: dict) -> dict:
     """Build a compact prompt projection; retain the complete packet in artifacts."""
     compact_views = {}
@@ -1099,7 +1128,7 @@ def compact_evidence_packet(packet: dict) -> dict:
             metrics.pop("phase1_layout_diagnostics", None)
             device_record["metrics"] = metrics
             capture_metadata[device] = device_record
-    return {
+    compact_packet = {
         "evidence_mode": packet.get("evidence_mode"),
         "screenshots_sent_to_nim": False,
         "image_payloads_sent_to_nim": False,
@@ -1118,6 +1147,7 @@ def compact_evidence_packet(packet: dict) -> dict:
         "mobile_layout_geometry": _bounded_prompt_value(packet.get("mobile_layout_geometry") or {}),
         "capture_view_inventory": packet.get("capture_view_inventory") or list(compact_views),
     }
+    return _deduplicate_prompt_evidence(compact_packet)
 
 
 def compact_card_evidence_text() -> str:
