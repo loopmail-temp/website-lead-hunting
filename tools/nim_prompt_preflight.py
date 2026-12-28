@@ -2,12 +2,49 @@
 from __future__ import annotations
 
 from typing import Any, Callable
+from pathlib import Path
 import hashlib
 import json
 
 
+def load_nemotron_tokenizer(model_id: str = "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16"):
+    """Load the official tokenizer and its separately published model chat template."""
+    from transformers import AutoTokenizer
+    from huggingface_hub import hf_hub_download
+
+    tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
+    revision = getattr(tokenizer, "init_kwargs", {}).get("_commit_hash")
+    template_path = hf_hub_download(
+        repo_id=model_id, filename="chat_template.jinja", revision=revision
+    )
+    template = Path(template_path).read_text(encoding="utf-8")
+    if not template.strip():
+        raise ValueError("Official Nemotron chat_template.jinja is empty.")
+    tokenizer.chat_template = template
+    tokenizer._nim_preflight_metadata = {
+        "repository": model_id,
+        "revision": revision or Path(template_path).parent.name,
+        "chat_template_file": "chat_template.jinja",
+        "chat_template_sha256": hashlib.sha256(template.encode("utf-8")).hexdigest(),
+        "chat_template_characters": len(template),
+    }
+    return tokenizer
+
+
 def count_chat_template_tokens(tokenizer: Any, messages: list[dict]) -> int:
-    """Count model tokens including the model chat template and generation prefix."""
+    """Count model tokens and verify the rendered template contains all message text."""
+    rendered = tokenizer.apply_chat_template(
+        messages,
+        tokenize=False,
+        add_generation_prompt=True,
+        enable_thinking=False,
+    )
+    if not isinstance(rendered, str):
+        raise TypeError("Tokenizer chat template did not return rendered prompt text.")
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, str) and content and content not in rendered:
+            raise ValueError("Rendered chat template omitted system/user message content.")
     token_ids = tokenizer.apply_chat_template(
         messages,
         tokenize=True,
@@ -147,6 +184,7 @@ def run_exact_prompt_preflight(
         "schema_version": "nim-exact-token-preflight-v1",
         "status": "failed_closed" if violations else "passed",
         "tokenizer": {
+            **getattr(tokenizer, "_nim_preflight_metadata", {}),
             "repository": "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
             "class": type(tokenizer).__name__,
             "name_or_path": getattr(tokenizer, "name_or_path", None),
