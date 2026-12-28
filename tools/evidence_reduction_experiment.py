@@ -36,7 +36,12 @@ def compact_phase1(d):
         for t in targets:
             b=t.get("box") or {}
             is_mobile_profile = profile.get("form_factor") in {"mobile","tablet"}
-            if is_mobile_profile and t.get("intersects_viewport") and not t.get("hitbox_at_least_44x44"):
+            actual=profile.get("actual") or {}; width=float(actual.get("inner_width") or (profile.get("expected_viewport") or {}).get("width") or 0)
+            height=float(actual.get("inner_height") or (profile.get("expected_viewport") or {}).get("height") or 0)
+            x=float(b.get("x",0)); y=float(b.get("y",0)); w=float(b.get("width",0)); h=float(b.get("height",0))
+            intersects=t.get("intersects_viewport")
+            if intersects is None: intersects=bool(w>0 and h>0 and x<width and y<height and x+w>0 and y+h>0)
+            if is_mobile_profile and intersects and not t.get("hitbox_at_least_44x44"):
                 compact_targets.append(pick(t,("index","tag","role","text","identity","parent_chain","box","viewport_intersection","intersects_viewport","hitbox_at_least_44x44","hit_test_reachable","hit_test_status","blocked_hit_test_point_count")))
         header_targets=[t for t in targets if float((t.get("box") or {}).get("y",99999))<260]
         header_ids={t.get("index") for t in header_targets}
