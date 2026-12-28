@@ -1087,6 +1087,35 @@ def _build_canonical_evidence_registry(packet):
         }
     return selected, registry
 
+def resolve_evidence_references(packet: dict) -> dict:
+    """Reconstruct the original packet exactly from canonical-evidence-v2 references."""
+    envelope = dict(packet or {})
+    registry = envelope.pop("$canonical_evidence_objects", {})
+    envelope.pop("$evidence_reference_format", None)
+
+    def resolve(value, stack=()):
+        if isinstance(value, dict) and "$evidence_ref" in value:
+            canonical_id = value["$evidence_ref"]
+            if canonical_id in stack:
+                raise ValueError(f"Cyclic canonical evidence reference: {canonical_id}")
+            record = registry.get(canonical_id)
+            if not isinstance(record, dict):
+                raise ValueError(f"Unresolved canonical evidence reference: {canonical_id}")
+            if "value" in record:
+                canonical_value = record["value"]
+            elif "value_json" in record:
+                canonical_value = json.loads(record["value_json"])
+            else:
+                raise ValueError(f"Canonical evidence value missing: {canonical_id}")
+            return resolve(canonical_value, stack + (canonical_id,))
+        if isinstance(value, dict):
+            return {key: resolve(item, stack) for key, item in value.items()}
+        if isinstance(value, list):
+            return [resolve(item, stack) for item in value]
+        return value
+
+    return resolve(envelope)
+
 def evidence_size_audit(packet: dict) -> dict:
     """Report serialized character/byte sizes and exact repeated structures by source path."""
     field_sizes = {}
@@ -1131,9 +1160,9 @@ def compact_evidence_packet(packet: dict) -> dict:
     prompt_packet["capture_view_inventory"] = (
         prompt_packet.get("capture_view_inventory") or list(views)
     )
-    selected, canonical_objects = _build_canonical_evidence_registry(prompt_packet)
-    compacted = _deduplicate_prompt_evidence(prompt_packet, selected=selected)
-    compacted["$evidence_reference_format"] = "canonical-evidence-v2"
+    canonical_objects = {}
+    compacted = _deduplicate_prompt_evidence(prompt_packet, canonical_objects=canonical_objects)
+    compacted["$evidence_reference_format"] = "canonical-evidence-v1"
     compacted["$canonical_evidence_objects"] = canonical_objects
     return compacted
 
@@ -1814,34 +1843,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
     review.request_nim = request_nim
     review.request_nim_focused_recheck = request_focused_recheck
     review.request_nim_calibration_cues = request_calibration
-    review.request_nim_service_card_density = request_card_densitydef resolve_evidence_references(packet: dict) -> dict:
-    """Reconstruct the original packet exactly from canonical-evidence-v2 references."""
-    envelope = dict(packet or {})
-    registry = envelope.pop("$canonical_evidence_objects", {})
-    envelope.pop("$evidence_reference_format", None)
+    review.request_nim_service_card_density = request_card_density
 
-    def resolve(value, stack=()):
-        if isinstance(value, dict) and "$evidence_ref" in value:
-            canonical_id = value["$evidence_ref"]
-            if canonical_id in stack:
-                raise ValueError(f"Cyclic canonical evidence reference: {canonical_id}")
-            record = registry.get(canonical_id)
-            if not isinstance(record, dict):
-                raise ValueError(f"Unresolved canonical evidence reference: {canonical_id}")
-            if "value" in record:
-                canonical_value = record["value"]
-            elif "value_json" in record:
-                canonical_value = json.loads(record["value_json"])
-            else:
-                raise ValueError(f"Canonical evidence value missing: {canonical_id}")
-            return resolve(canonical_value, stack + (canonical_id,))
-        if isinstance(value, dict):
-            return {key: resolve(item, stack) for key, item in value.items()}
-        if isinstance(value, list):
-            return [resolve(item, stack) for item in value]
-        return value
-
-    return resolve(envelope)
 
 def evidence_size_audit(packet: dict) -> dict:
     """Report serialized character/byte sizes and exact repeated structures by source path."""
@@ -1887,9 +1890,9 @@ def compact_evidence_packet(packet: dict) -> dict:
     prompt_packet["capture_view_inventory"] = (
         prompt_packet.get("capture_view_inventory") or list(views)
     )
-    canonical_objects = {}
-    compacted = _deduplicate_prompt_evidence(prompt_packet, canonical_objects=canonical_objects)
-    compacted["$evidence_reference_format"] = "canonical-evidence-v1"
+    selected, canonical_objects = _build_canonical_evidence_registry(prompt_packet)
+    compacted = _deduplicate_prompt_evidence(prompt_packet, selected=selected)
+    compacted["$evidence_reference_format"] = "canonical-evidence-v2"
     compacted["$canonical_evidence_objects"] = canonical_objects
     return compacted
 
