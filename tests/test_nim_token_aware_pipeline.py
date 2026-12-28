@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from nim_token_aware_pipeline import (
-    build_synthesis_payload, estimate_tokens, packet_sha256,
+    build_synthesis_payload, estimate_tokens, normalize_json_packet, packet_sha256,
     partition_evidence_packet, reconstruct_evidence_packet,
     run_multicall_pipeline, validate_synthesis_result,
 )
@@ -194,6 +194,13 @@ class TokenAwarePipelineTests(unittest.TestCase):
                 {"cue_answers": {"a": "no"}, "cue_evidence": {"a": "Observed."}, "score": 42},
                 ["a"],
             )
+
+    def test_numeric_dictionary_keys_normalize_to_json_transport_strings(self):
+        packet = {"views": {"desktop_top": {"typography": {"word_height_distribution": {1: 12, 2: 8, 12: 3}}}}}
+        normalized = normalize_json_packet(packet)
+        self.assertEqual(set(normalized["views"]["desktop_top"]["typography"]["word_height_distribution"]), {"1", "2", "12"})
+        batches = partition_evidence_packet(normalized, max_tokens=1800, reserved_tokens=300)
+        self.assertEqual(reconstruct_evidence_packet(batches, source_packet=normalized), normalized)
 
     def test_token_estimator_is_deterministic_and_conservative(self):
         self.assertGreaterEqual(estimate_tokens("évidence"), len("évidence".encode("utf-8")))
