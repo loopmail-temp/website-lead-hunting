@@ -27,6 +27,12 @@ TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 # Keep evidence extraction well below that provider maximum.
 EVIDENCE_BATCH_COMPLETION_TOKENS = 64_000
 EVIDENCE_BATCH_MAX_PROMPT_TOKENS = 131_745
+EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS = 30_000
+
+
+def _evidence_batch_input_budget():
+    """Input allowance after reserving the configured completion budget."""
+    return EVIDENCE_BATCH_MAX_PROMPT_TOKENS - EVIDENCE_BATCH_COMPLETION_TOKENS
 
 
 def _estimate_evidence_batch_prompt_tokens(prompt, estimate_tokens_fn):
@@ -1732,9 +1738,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         # The configured ceiling is the total request budget: prompt plus the full
         # 64k completion allowance. Reserve fixed prompt/system/template overhead
         # separately so partitioning cannot fill the completion budget with input.
-        max_request_tokens = EVIDENCE_BATCH_MAX_PROMPT_TOKENS
-        max_prompt_tokens = max_request_tokens - EVIDENCE_BATCH_COMPLETION_TOKENS
-        reserved_prompt_tokens = 30_000
+        max_prompt_tokens = _evidence_batch_input_budget()
+        reserved_prompt_tokens = EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS
 
         def record_usage(payload, request_kind, batch_index=None):
             usage = payload.get("usage") or {}
