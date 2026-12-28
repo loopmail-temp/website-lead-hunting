@@ -83,33 +83,31 @@ def partition_evidence_packet(packet: dict, max_tokens: int = 160_000,
     if not atoms:
         atoms = [{"path": [], "value": {}}]
 
-    # Dependency-linked canonical objects and references are indivisible units.
-    units: list[list[dict]] = []
-    dependency_units: dict[str, list[dict]] = {}
-    for atom in atoms:
-        group = atom.get("dependency_group")
-        if group:
-            if group not in dependency_units:
-                dependency_units[group] = []
-                units.append(dependency_units[group])
-            dependency_units[group].append(atom)
-        else:
-            units.append([atom])
+    # Dependency groups describe relationships; they are not indivisible payloads.
+    # Large canonical objects can therefore span batches. Each batch carries the
+    # group IDs represented in that batch, while every source atom is emitted once.
+    def batch_cost(batch_atoms: list[dict]) -> int:
+        groups = sorted({atom["dependency_group"] for atom in batch_atoms
+                         if atom.get("dependency_group")})
+        return estimate_tokens({
+            "schema_version": SCHEMA_VERSION,
+            "dependency_groups": groups,
+            "atoms": batch_atoms,
+        })
 
     batches: list[list[dict]] = []
     current: list[dict] = []
-    for unit in units:
-        candidate = current + unit
-        cost = estimate_tokens({"schema_version": SCHEMA_VERSION, "atoms": candidate})
-        if cost <= available:
+    for atom in atoms:
+        candidate = current + [atom]
+        if batch_cost(candidate) <= available:
             current = candidate
             continue
         if not current:
-            raise ValueError("A canonical evidence dependency group exceeds the available token budget.")
+            raise ValueError("A single evidence atom exceeds the available token budget.")
         batches.append(current)
-        current = list(unit)
-        if estimate_tokens({"schema_version": SCHEMA_VERSION, "atoms": current}) > available:
-            raise ValueError("A canonical evidence dependency group exceeds the available token budget.")
+        current = [atom]
+        if batch_cost(current) > available:
+            raise ValueError("A single evidence atom exceeds the available token budget.")
     if current:
         batches.append(current)
 
@@ -117,11 +115,14 @@ def partition_evidence_packet(packet: dict, max_tokens: int = 160_000,
     count = len(batches)
     result = []
     for index, batch_atoms in enumerate(batches):
+        groups = sorted({atom["dependency_group"] for atom in batch_atoms
+                         if atom.get("dependency_group")})
         body = {"schema_version": SCHEMA_VERSION, "batch_index": index,
                 "batch_count": count, "source_packet_sha256": digest,
-                "atoms": batch_atoms}
+                "dependency_groups": groups, "atoms": batch_atoms}
         body["estimated_prompt_tokens"] = reserved_tokens + estimate_tokens(
-            {"schema_version": SCHEMA_VERSION, "atoms": batch_atoms}
+            {"schema_version": SCHEMA_VERSION, "dependency_groups": groups,
+             "atoms": batch_atoms}
         )
         if body["estimated_prompt_tokens"] > max_tokens:
             raise AssertionError("Internal error: emitted batch exceeds configured token budget.")
