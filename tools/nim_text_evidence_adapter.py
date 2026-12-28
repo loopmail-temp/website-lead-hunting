@@ -1633,6 +1633,12 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             synthesis_json = json.dumps(
                 synthesis_input, ensure_ascii=False, separators=(",", ":")
             )
+            retry_focus = CURRENT_PACKET.get("conditional_retry_focus_factors") or []
+            retry_instruction = (
+                "Conditional retry focus factors: " + json.dumps(retry_focus) +
+                ". Re-evaluate only these named factors using the current batch findings; "
+                "do not repeat prior conclusions without reviewing their source measurements.\n"
+            ) if retry_focus else ""
             synthesis_prefix = (
                 "FINAL SYNTHESIS STAGE: combine the structured observations from every evidence batch "
                 "for this same single replicate. Do not treat a batch as a separate replicate. "
@@ -1642,6 +1648,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 "eligibility requirements, or the pinned evaluator methodology. Do not calculate a score "
                 "or verdict. The following payload contains all batch observations and the source packet hash; "
                 "it does not contain raw evidence a second time.\n"
+                + retry_instruction
             )
             prompt = synthesis_prefix + _cue_prompt(evidence_text=synthesis_json)
             estimated = estimate_tokens(prompt) + 8192
