@@ -6,9 +6,9 @@ This review inspects Run #134's actual evidence-full.json and a locally rebuilt 
 
 - Source: Run #134, artifact 18062293862.
 - Full JSON: 11,776,801 bytes.
-- Rebuilt revised factor packet: 941,891 bytes.
+- Rebuilt revised factor packet: approximately 0.94 MB.
 - Losslessly deduplicated packet: 4,172,208 bytes.
-- Reduction: 77.42% vs. deduplicated; 92.00% vs. full JSON.
+- Reduction: about 77.4% vs. deduplicated; about 92.0% vs. full JSON.
 - All 12 requested views retained.
 
 | Disposition | Cues | Meaning |
