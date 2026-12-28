@@ -996,7 +996,7 @@ def _deduplicate_prompt_evidence(value, path="$", seen=None):
         seen = {}
     if isinstance(value, (dict, list)):
         serialized = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if len(serialized) >= 128:
+        if len(serialized) >= 64:
             digest = __import__("hashlib").sha256(serialized.encode("utf-8")).hexdigest()
             canonical_path = seen.get(digest)
             if canonical_path is not None:
