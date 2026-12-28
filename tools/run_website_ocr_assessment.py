@@ -686,7 +686,12 @@ def main():
     original_post_text=adapter._post_text
     def audited_text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None,
                                request_kind="primary_assessment"):
-        bridge=adapter.CURRENT_PACKET.get("factor_evidence_bridge") or {}
+        # The two-pass lossless deduplicator may replace this top-level duplicate
+        # with an $evidence_ref when the same bridge first appears under
+        # derived_visual_signals. Resolve the canonical packet before validating
+        # the bridge, while still requiring the complete compact packet in prompt.
+        resolved_packet=adapter.resolve_evidence_references(adapter.CURRENT_PACKET)
+        bridge=resolved_packet.get("factor_evidence_bridge") or {}
         bridge_serialized=json.dumps(bridge,ensure_ascii=False,separators=(",",":"))
         delivered=bool(bridge.get("schema_version")=="factor-evidence-bridge-v1"
                        and bridge_serialized in str(prompt)
