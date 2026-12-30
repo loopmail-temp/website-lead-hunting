@@ -38,6 +38,27 @@ class JsonRecoveryTests(unittest.TestCase):
     def test_extract_valid_json_rejects_multiple_matches(self):
         self.assertIsNone(extract_valid_json('{"answers":{}} {"answers":{"a":"yes"}}', accepts_object))
 
+    def test_accepts_one_complete_valid_object_followed_by_harmless_prose(self):
+        result = sanitize_json_response('{"answers":{"a":"yes"}} trailing explanation', accepts_object)
+        self.assertEqual(result["status"], "recovered")
+        self.assertEqual(result["value"], {"answers": {"a": "yes"}})
+
+    def test_rejects_when_first_object_fails_and_later_object_passes(self):
+        raw = '{"other":"not the answer"} then {"answers":{"a":"yes"}}'
+        result = sanitize_json_response(raw, accepts_object)
+        self.assertEqual(result["status"], "failed")
+
+    def test_trailing_content_diagnostics_report_candidate_ambiguity_without_values(self):
+        from nim_json_recovery import diagnose_json_response
+        raw = '{"other":"x"} then {"answers":{"a":"yes"}}'
+        result = diagnose_json_response(raw, accepts_object)
+        self.assertEqual(result["json_error"]["type"], "TrailingContent")
+        self.assertEqual(result["candidate_count"], 2)
+        self.assertEqual(result["valid_candidate_count"], 1)
+        self.assertEqual([item["predicate_passed"] for item in result["candidate_ranges"]],
+                         [False, True])
+        self.assertNotIn("answers", str(result))
+
     def test_recovers_only_complete_top_level_members_from_truncated_object(self):
         raw = '{"answers":{"a":"yes"},"evidence":{"a":"DOM: visible in desktop_top."}'
         result = sanitize_json_response(raw, lambda value: accepts_object(value) and isinstance(value.get("evidence"), dict))

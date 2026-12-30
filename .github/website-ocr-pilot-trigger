@@ -1,6 +1,20 @@
 Target business: Creative Stone and Woodwork
 Target URL: https://www.creativestoneandwoodwork.com/
 Replicates: 1
-Capture audit only: true
+Capture audit only: false
 Navigation review: data/calibration/creative-stone-nested-mobile-navigation-review.json
-# creative-stone-capture-audit-only-rerun-after-ocr-projection-fix-2026-12-28
+# authorized-one-live-replicate-after-74-cue-offline-validation-2026-12-29
+# previous-authorizations-preserved-as-history
+# single-retry-after-container-local-pythonpath-fix-2026-12-29
+# authorized-single-replicate-after-evaluator-first-offline-suite-pass-2026-12-29
+# authorized-one-live-replicate-after-pinned-v25-scorer-offline-validation-2026-12-29
+# authorized-one-live-replicate-after-temporary-32768-token-ceiling-2026-12-29
+# authorized-one-live-replicate-after-canonical-cue-id-response-validation-2026-12-29
+# authorized-one-live-replicate-after-validated-overflow-grounding-fix-2026-12-30
+# authorized-one-live-replicate-after-64k-token-ceiling-offline-validation-2026-12-30
+# authorized-one-live-replicate-after-recursive-partition-and-json-repair-offline-pass-2026-12-30
+# authorized-one-live-replicate-after-coverage-diagnostics-offline-pass-2026-12-30
+
+# authorized-one-live-replicate-after-terminal-partition-and-canonical-bridge-offline-pass-2026-12-30
+# authorized-one-live-replicate-after-production-nested-bridge-projection-offline-pass-2026-12-30
+# authorized-one-live-replicate-after-synthesis-inventory-recovery-offline-pass-2026-12-30

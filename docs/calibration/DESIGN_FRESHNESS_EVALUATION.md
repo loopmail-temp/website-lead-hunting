@@ -30,6 +30,16 @@ The evaluator is instructed to cite the exact viewport, named page area, and
 measured properties when identifying either a dated pattern or affirmative
 modern evidence.
 
+Modern evidence has an additional, explicit pattern check in the scoring gate.
+The cue note must name a concrete supported contemporary pattern and cite
+measurements for it. Neutral inventory values such as control counts, a coherent
+palette, heading/body ratios, or zero overflow do not establish modernity by
+themselves. Notes use a named page region from the packet (header/navigation,
+hero, main content/services, gallery/portfolio, or footer/contact); desktop and
+mobile identify viewports in the measurement evidence. The focused clarification
+prompt repeats these requirements so a YES cannot be returned in a format the
+gate will reject.
+
 ## Decision safeguards
 
 - Plain links, simple controls, serif fonts, low CSS diversity, gradients,

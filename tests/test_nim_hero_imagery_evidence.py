@@ -151,6 +151,32 @@ class HeroEvidenceTests(unittest.TestCase):
             self.assertEqual(result["images"][0]["caption_status"], "not_attempted_broken_source")
             self.assertEqual(len(result["broken_hero_media"]), 1)
 
+    def test_captioner_initialization_failure_is_staged_redacted_and_attempted_once(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            Image.new("RGB", (1440, 900), "white").save(root / "desktop_top.jpg")
+            Image.new("RGB", (390, 844), "white").save(root / "mobile_top.jpg")
+            packet = {"browser_dom_ground_truth": {
+                "desktop": {"viewport": {"width": 1440, "height": 900},
+                    "images": [{"src": "https://example.test/desktop.jpg", "naturalWidth": 800,
+                        "naturalHeight": 300, "rendered": {"x": 100, "y": 100, "width": 800, "height": 300}}]},
+                "mobile": {"viewport": {"width": 390, "height": 844},
+                    "images": [{"src": "https://example.test/mobile.jpg", "naturalWidth": 390,
+                        "naturalHeight": 200, "rendered": {"x": 0, "y": 40, "width": 390, "height": 200}}]},
+            }}
+            failure = ValueError("nvapi-abcdefghijklmnopqrstuvwxyz0123456789 at C:\\Users\\private\\cache")
+            with patch.object(evidence, "LocalBlipCaptioner", side_effect=failure) as constructor:
+                result = evidence.collect_hero_visual_evidence(root, packet, "Example")
+            self.assertEqual(constructor.call_count, 1)
+            self.assertEqual(result["status"], "captions_incomplete")
+            self.assertEqual(result["captioner"]["failure"]["stage"], "captioner_initialization")
+            self.assertEqual(result["captioner"]["failure"]["error_type"], "ValueError")
+            self.assertNotIn("nvapi-", result["captioner"]["failure"]["message"])
+            self.assertNotIn("C:\\Users", result["captioner"]["failure"]["message"])
+            self.assertTrue(all(item["caption_error"] == result["captioner"]["failure"]
+                                for item in result["images"]))
+
     def test_composition_is_no_only_for_specific_overlapping_panel_captions(self):
         packet = {"status": "captioned", "images": [{"viewport": "desktop", "captions": [
             {"region": "left_panel", "caption": "a swimming pool beside a stone patio", "status": "complete"},

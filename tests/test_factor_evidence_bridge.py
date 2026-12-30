@@ -14,6 +14,7 @@ def test_bridge_preserves_hero_viewport_and_image_measurements_without_scoring()
         }]},
         "by_viewport": {
             "desktop": {"status": "observed", "local_captions": ["stone patio and pool"],
+                        "caption_error": {"stage": "processor_load", "error_type": "ValueError"},
                         "rendered_area_percent_of_viewport": 88.5, "ocr_word_box_area_percent": 12.0},
             "mobile": {"status": "observed", "local_captions": ["pool and stone patio"],
                        "rendered_area_percent_of_viewport": 90.0},
@@ -36,6 +37,8 @@ def test_bridge_preserves_hero_viewport_and_image_measurements_without_scoring()
     }]}
     result = build_factor_evidence_bridge(hero, assets, metrics)
     assert result["hero_imagery"]["by_viewport"]["desktop"]["captions"] == ["stone patio and pool"]
+    assert result["hero_imagery"]["by_viewport"]["desktop"]["caption_error"] == {
+        "stage": "processor_load", "error_type": "ValueError"}
     assert result["image_quality"]["content_asset_evidence"][0]["upscale_ratio"]["width"] == 1.5
     assert result["image_quality"]["review_eligible_asset_count"] == 1
     assert result["image_quality"]["rendered_regions"][0]["view"] == "desktop_top"

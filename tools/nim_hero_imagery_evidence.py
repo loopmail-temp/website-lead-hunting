@@ -9,21 +9,64 @@ from PIL import Image
 
 MODEL_ID = "Salesforce/blip-image-captioning-base"
 
+class CaptionerStageError(RuntimeError):
+    """A captioner exception annotated with the local operation that failed."""
+    def __init__(self, stage: str, cause: Exception):
+        super().__init__(str(cause))
+        self.stage = stage
+        self.cause = cause
+
+
+def _captioner_error_record(exc: Exception, default_stage: str) -> dict:
+    """Return useful local-caption diagnostics without leaking credentials or paths."""
+    cause = exc.cause if isinstance(exc, CaptionerStageError) else exc
+    stage = exc.stage if isinstance(exc, CaptionerStageError) else default_stage
+    message = " ".join(str(cause).split())
+    message = re.sub(r"(?i)\bnvapi-[a-z0-9_-]{12,}\b", "<redacted-api-key>", message)
+    message = re.sub(r"(?i)\bbearer\s+[a-z0-9._~+/-]+=*", "Bearer <redacted>", message)
+    message = re.sub(r"(?i)https?://[^\s/@:]+:[^\s/@]+@", "<redacted-url-credentials>@", message)
+    message = re.sub(r"\b[A-Za-z]:\\(?:[^\\\s]+\\)*[^\\\s]*", "<local-path>", message)
+    message = re.sub(r"(?<!:)\/(?:home|mnt|tmp|var|opt|workspace)\/[^\s,;]+", "<local-path>", message)
+    return {
+        "stage": stage,
+        "error_type": type(cause).__name__,
+        "message": (message[:320] if message else "No exception message supplied."),
+    }
+
+
 class LocalBlipCaptioner:
     """Small CPU captioner; image bytes never leave this process."""
     def __init__(self, model_id: str = MODEL_ID):
-        import torch
-        from transformers import BlipForConditionalGeneration, BlipProcessor
+        try:
+            import torch
+            from transformers import BlipForConditionalGeneration, BlipProcessor
+        except Exception as exc:
+            raise CaptionerStageError("dependency_import", exc) from exc
         torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
-        self.processor = BlipProcessor.from_pretrained(model_id)
-        self.model = BlipForConditionalGeneration.from_pretrained(model_id)
+        try:
+            self.processor = BlipProcessor.from_pretrained(model_id)
+        except Exception as exc:
+            raise CaptionerStageError("processor_load", exc) from exc
+        try:
+            self.model = BlipForConditionalGeneration.from_pretrained(model_id)
+        except Exception as exc:
+            raise CaptionerStageError("model_load", exc) from exc
         self.model.eval()
         self.torch = torch
     def __call__(self, image: Image.Image) -> str:
-        inputs = self.processor(images=image.convert("RGB"), return_tensors="pt")
-        with self.torch.inference_mode():
-            output = self.model.generate(**inputs, max_new_tokens=40, num_beams=3)
-        return self.processor.decode(output[0], skip_special_tokens=True).strip()
+        try:
+            inputs = self.processor(images=image.convert("RGB"), return_tensors="pt")
+        except Exception as exc:
+            raise CaptionerStageError("image_preprocess", exc) from exc
+        try:
+            with self.torch.inference_mode():
+                output = self.model.generate(**inputs, max_new_tokens=40, num_beams=3)
+        except Exception as exc:
+            raise CaptionerStageError("model_inference", exc) from exc
+        try:
+            return self.processor.decode(output[0], skip_special_tokens=True).strip()
+        except Exception as exc:
+            raise CaptionerStageError("caption_decode", exc) from exc
 
 def _box(item: dict, key: str) -> dict:
     value = item.get(key) or {}
@@ -257,6 +300,8 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
             selected.append(match)
     model = captioner
     captioner_status = "injected_test_captioner" if model else "not_loaded"
+    initialization_attempted = model is not None
+    captioner_failure = None
     results = []
     crop_dir = screenshots / "hero-image-text-evidence"
     crop_dir.mkdir(parents=True, exist_ok=True)
@@ -288,13 +333,15 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
         candidate["crop_file"] = str(hero_path.relative_to(screenshots))
         candidate["rendered_crop_dimensions_px"] = {"width": hero.width, "height": hero.height}
         candidate["ocr"] = _ocr_crop(hero)
-        if model is None:
+        if model is None and not initialization_attempted:
+            initialization_attempted = True
             try:
                 model = LocalBlipCaptioner()
                 captioner_status = "loaded"
             except Exception as exc:
                 captioner_status = "unavailable"
-                candidate["caption_error_type"] = type(exc).__name__
+                captioner_failure = _captioner_error_record(exc, "captioner_initialization")
+                candidate["caption_error"] = captioner_failure
         captions = []
         if model is not None:
             for region_name, region_image in _caption_regions(hero):
@@ -303,10 +350,17 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
                     captions.append({"region": region_name, "caption": caption[:500],
                                      "status": "complete" if caption else "empty"})
                 except Exception as exc:
-                    captions.append({"region": region_name, "caption": "",
-                                     "status": "error", "error_type": type(exc).__name__})
+                    failure = _captioner_error_record(exc, "caption_inference")
+                    captioner_failure = captioner_failure or failure
+                    captions.append({"region": region_name, "caption": "", "status": "error",
+                                     "error_type": failure["error_type"],
+                                     "error_stage": failure["stage"],
+                                     "error_message": failure["message"]})
         successes = sum(1 for x in captions if x["status"] == "complete")
         candidate["captions"] = captions
+        if model is None and captioner_failure:
+            candidate["captions"] = []
+            candidate["caption_error"] = captioner_failure
         candidate["caption_status"] = ("complete" if successes == len(captions) and successes else
                                        "partial" if successes else "unavailable")
         candidate["caption_model"] = MODEL_ID if model is not None and captioner is None else "injected_test_captioner" if captioner else None
@@ -329,5 +383,6 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
         "broken_hero_media": [{"viewport": x["viewport"], "src": x.get("src"), "alt": x.get("alt"), "natural_dimensions_px": x.get("natural_dimensions_px")} for x in broken_hero],
         "text_evidence": "\n".join(text_lines)[:7000],
         "captioner": {"model": MODEL_ID, "status": captioner_status, "execution": "local_cpu",
+                      "failure": captioner_failure,
                       "image_bytes_sent_to_nim": False},
         "transport_invariant": "Rendered image crops are analyzed locally; only captions, OCR, and geometry are placed in the NIM text request."}

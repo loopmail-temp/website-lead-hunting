@@ -70,6 +70,121 @@ def count_chat_template_tokens(tokenizer: Any, messages: list[dict]) -> int:
     return len(token_ids)
 
 
+def repack_batches_by_exact_prompt_tokens(
+    batches: list[dict], *, tokenizer: Any, questions: dict, max_prompt_tokens: int,
+    batch_prompt_builder: Callable[..., str], messages_builder: Callable[..., list[dict]],
+    batch_questions_fn: Callable[[dict, dict], dict] | None = None,
+    max_atoms: int = 32,
+) -> list[dict]:
+    """Create predictable contiguous, cue-scoped partitions under exact token/atom caps."""
+    if not batches:
+        raise ValueError("Cannot repack an empty evidence batch list.")
+    from nim_token_aware_pipeline import MAX_SYNTHESIS_FINDINGS, SCHEMA_VERSION
+
+    source_hashes = {batch.get("source_packet_sha256") for batch in batches}
+    if len(source_hashes) != 1 or not next(iter(source_hashes)):
+        raise ValueError("Cannot repack batches from different or missing source packets.")
+    source_hash = next(iter(source_hashes))
+    if not isinstance(max_atoms, int) or isinstance(max_atoms, bool) or max_atoms < 1:
+        raise ValueError("The evidence atom ceiling must be a positive integer.")
+    provisional_count = len(batches)
+
+    def scoped_questions(batch: dict) -> dict:
+        return batch_questions_fn(batch, questions) if batch_questions_fn else questions
+
+    def make_batch(atoms: list[dict], index: int, count: int,
+                   max_observations: int = 16) -> dict:
+        groups = sorted({str(atom["dependency_group"]) for atom in atoms
+                         if atom.get("dependency_group")})
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "batch_index": index,
+            "batch_count": count,
+            "source_packet_sha256": source_hash,
+            "dependency_groups": groups,
+            "max_observations": max_observations,
+            "atoms": atoms,
+        }
+
+    def prompt_tokens(atoms: list[dict]) -> int:
+        candidate = make_batch(atoms, max(0, provisional_count - 1), provisional_count)
+        prompt = batch_prompt_builder(candidate, scoped_questions(candidate))
+        return count_chat_template_tokens(tokenizer, messages_builder(prompt))
+
+    # Keep canonical-reference dependency groups indivisible. Pack adjacent units
+    # under exact tokenizer and atom ceilings without model-driven emergency splits.
+    units: list[list[dict]] = []
+    for base in batches:
+        atoms = base.get("atoms")
+        if not isinstance(atoms, list) or not atoms:
+            raise ValueError(f"Base evidence batch {base.get('batch_index')} has no atoms.")
+        index = 0
+        while index < len(atoms):
+            atom = atoms[index]
+            group = atom.get("dependency_group")
+            unit = [atom]
+            index += 1
+            if group:
+                while index < len(atoms) and atoms[index].get("dependency_group") == group:
+                    unit.append(atoms[index])
+                    index += 1
+            if len(unit) > max_atoms:
+                raise ValueError(
+                    f"Canonical evidence dependency group {group!r} exceeds the {max_atoms}-atom ceiling; "
+                    "retain that repeated structure inline instead of splitting its references."
+                )
+            if prompt_tokens(unit) > max_prompt_tokens:
+                raise ValueError(f"Evidence unit in base batch {base.get('batch_index')} exceeds the exact prompt-token budget.")
+            units.append(unit)
+
+    packed_atoms: list[list[dict]] = []
+    current: list[dict] = []
+    for unit in units:
+        candidate = current + unit
+        if len(candidate) <= max_atoms and prompt_tokens(candidate) <= max_prompt_tokens:
+            current = candidate
+        else:
+            if current:
+                packed_atoms.append(current)
+            if len(unit) > max_atoms or prompt_tokens(unit) > max_prompt_tokens:
+                raise ValueError("A prebounded evidence unit exceeds its atom or exact-token budget.")
+            current = list(unit)
+    if current:
+        packed_atoms.append(current)
+
+    exact_batches = []
+    final_count = len(packed_atoms)
+    if final_count > MAX_SYNTHESIS_FINDINGS:
+        raise ValueError(
+            f"Exact evidence batch count {final_count} exceeds the global "
+            f"{MAX_SYNTHESIS_FINDINGS}-finding synthesis coverage limit."
+        )
+    max_observations_per_batch = min(
+        16, max(1, MAX_SYNTHESIS_FINDINGS // final_count)
+    )
+    for index, atoms in enumerate(packed_atoms):
+        batch = make_batch(atoms, index, final_count, max_observations_per_batch)
+        prompt = batch_prompt_builder(batch, scoped_questions(batch))
+        tokens = count_chat_template_tokens(tokenizer, messages_builder(prompt))
+        if tokens > max_prompt_tokens:
+            raise ValueError(
+                f"Exact repacked batch {index} uses {tokens} prompt tokens; "
+                f"the allowed prompt budget is {max_prompt_tokens}."
+            )
+        batch["atom_limit"] = max_atoms
+        batch["scoped_cue_ids"] = sorted({
+            str(item.get("id"))
+            for entries in scoped_questions(batch).values() for item in entries
+            if isinstance(item, dict) and item.get("id")
+        })
+        exact_batches.append(batch)
+    original_atoms = [atom for item in batches for atom in item.get("atoms", [])]
+    packed_stream = [atom for item in exact_batches for atom in item.get("atoms", [])]
+    if packed_stream != original_atoms:
+        raise ValueError("Cue-scoped partitioning lost, duplicated, or reordered evidence atoms.")
+    return exact_batches
+
+
 def _worst_case_synthesis_payload(batches: list[dict], cue_ids: list[str],
                                   source_packet_sha256: str) -> dict:
     from nim_token_aware_pipeline import build_synthesis_payload
@@ -78,15 +193,33 @@ def _worst_case_synthesis_payload(batches: list[dict], cue_ids: list[str],
         raise ValueError("Cannot preflight synthesis without the production cue inventory.")
     batch_results = []
     for batch in batches:
-        paths = [atom.get("path") for atom in batch.get("atoms", [])
-                 if isinstance(atom, dict) and isinstance(atom.get("path"), list)]
+        paths = list(dict.fromkeys(
+            tuple(atom.get("path")) for atom in batch.get("atoms", [])
+            if isinstance(atom, dict) and isinstance(atom.get("path"), list)
+        ))
         if not paths:
             raise ValueError(f"Batch {batch.get('batch_index')} has no source paths.")
-        # Select the 16 largest distinct cue/path combinations. Each is a
-        # valid source path from this batch and carries the maximum 240-char note.
+        # Only distinct cue/path pairs can coexist within one batch; repeated
+        # paths from string fragments are represented in separate batch results.
+        # Each exact-repacked batch carries the cue scope that was derived
+        # from its own evidence paths. The final synthesis preflight must not
+        # invent findings for unrelated cues in every batch: doing so multiplies
+        # the worst-case payload by the full global cue inventory and can reject
+        # otherwise valid requests before the first NIM call.
+        scoped_ids = batch.get("scoped_cue_ids")
+        if scoped_ids is None:
+            # Compatibility for callers constructing legacy batches directly.
+            scoped_ids = cue_ids
+        if (not isinstance(scoped_ids, list)
+                or any(not isinstance(cue_id, str) or cue_id not in cue_ids
+                       for cue_id in scoped_ids)
+                or len(scoped_ids) != len(set(scoped_ids))):
+            raise ValueError(
+                f"Batch {batch.get('batch_index')} has invalid scoped cue IDs for synthesis preflight."
+            )
         pairs = [
-            (cue_id, path)
-            for cue_id in cue_ids
+            (cue_id, list(path))
+            for cue_id in scoped_ids
             for path in paths
         ]
         pairs.sort(
@@ -96,16 +229,24 @@ def _worst_case_synthesis_payload(batches: list[dict], cue_ids: list[str],
             )),
             reverse=True,
         )
-        observations = [
-            {"cue_id": cue_id, "source_path": path, "observation": "X" * 240}
-            for cue_id, path in pairs[:16]
-        ]
+        max_observations = int(batch.get("max_observations") or 16)
+        observations = []
+        for observation_index, (cue_id, path) in enumerate(pairs[:max_observations]):
+            # Keep every synthetic finding distinct across batches so the
+            # synthesis preflight does not collapse legitimate fragment findings
+            # that share a source_path but have separate batch provenance.
+            suffix = f" batch={batch['batch_index']} finding={observation_index}"
+            note = ("X" * (240 - len(suffix))) + suffix
+            observations.append({
+                "cue_id": cue_id, "source_path": path, "observation": note,
+            })
         batch_results.append({
             "batch_index": batch["batch_index"],
             "findings": {"observations": observations},
         })
     return build_synthesis_payload(
-        batch_results, cue_ids, source_packet_sha256
+        batch_results, cue_ids, source_packet_sha256,
+        expected_batch_count=len(batches),
     )
 
 
@@ -124,8 +265,16 @@ def run_exact_prompt_preflight(
     batch_prompt_builder: Callable[..., str],
     synthesis_prompt_builder: Callable[..., str],
     messages_builder: Callable[..., list[dict]],
+    defer_synthesis: bool = False,
 ) -> dict:
-    """Preflight exact production prompts without sending any request to NIM."""
+    """Preflight exact production prompts without sending any request to NIM.
+
+    Production may defer synthesis sizing until the actual batch findings exist.
+    The pre-batch worst-case payload assumes every batch emits its full observation
+    allowance, which can grossly overstate the final request for highly fragmented
+    evidence. The actual synthesis request is still counted exactly immediately
+    before transport by the caller.
+    """
     batch_records = []
     violations = []
     for batch in batches:
@@ -135,6 +284,7 @@ def run_exact_prompt_preflight(
         total = prompt_tokens + batch_completion_tokens
         record = {
             "batch_index": batch["batch_index"],
+            "max_observations": batch.get("max_observations", 16),
             "prompt_tokens_including_chat_template": prompt_tokens,
             "completion_tokens_reserved": batch_completion_tokens,
             "total_request_tokens": total,
@@ -155,37 +305,51 @@ def run_exact_prompt_preflight(
                 "configured_request_ceiling": max_request_tokens,
             })
 
-    synthesis_input = _worst_case_synthesis_payload(
-        batches, cue_ids, source_packet_sha256
-    )
-    synthesis_prompt = synthesis_prompt_builder(
-        synthesis_input, retry_focus, cue_prompt_fn
-    )
-    synthesis_messages = messages_builder(synthesis_prompt)
-    synthesis_prompt_tokens = count_chat_template_tokens(
-        tokenizer, synthesis_messages
-    )
-    synthesis_total = synthesis_prompt_tokens + synthesis_completion_tokens
-    synthesis_record = {
-        "request_kind": "final_cue_synthesis",
-        "payload_basis": "maximum bounded observations: up to 16 per batch, 240 chars each",
-        "prompt_tokens_including_chat_template": synthesis_prompt_tokens,
-        "completion_tokens_reserved": synthesis_completion_tokens,
-        "total_request_tokens": synthesis_total,
-        "configured_request_ceiling": max_request_tokens,
-        "passes": synthesis_total <= max_request_tokens,
-        "prompt_characters": len(synthesis_prompt),
-        "message_count": len(synthesis_messages),
-        "formatted_messages_sha256": hashlib.sha256(json.dumps(
-            synthesis_messages, ensure_ascii=False, separators=(",", ":")
-        ).encode("utf-8")).hexdigest(),
-    }
-    if not synthesis_record["passes"]:
-        violations.append({
+    if defer_synthesis:
+        # The exact final payload does not exist until the evidence batches return.
+        # Do not reject a valid run using a synthetic all-batches-at-maximum estimate.
+        # The production synthesize() callback must exact-token-check the actual
+        # serialized findings immediately before the final NIM request.
+        synthesis_record = {
             "request_kind": "final_cue_synthesis",
+            "status": "deferred_until_actual_batch_findings",
+            "payload_basis": "actual synthesis payload is checked immediately before transport",
+            "completion_tokens_reserved": synthesis_completion_tokens,
+            "configured_request_ceiling": max_request_tokens,
+            "passes": None,
+        }
+    else:
+        synthesis_input = _worst_case_synthesis_payload(
+            batches, cue_ids, source_packet_sha256
+        )
+        synthesis_prompt = synthesis_prompt_builder(
+            synthesis_input, retry_focus, cue_prompt_fn
+        )
+        synthesis_messages = messages_builder(synthesis_prompt)
+        synthesis_prompt_tokens = count_chat_template_tokens(
+            tokenizer, synthesis_messages
+        )
+        synthesis_total = synthesis_prompt_tokens + synthesis_completion_tokens
+        synthesis_record = {
+            "request_kind": "final_cue_synthesis",
+            "payload_basis": "maximum bounded observations: up to 16 per batch, 240 chars each",
+            "prompt_tokens_including_chat_template": synthesis_prompt_tokens,
+            "completion_tokens_reserved": synthesis_completion_tokens,
             "total_request_tokens": synthesis_total,
             "configured_request_ceiling": max_request_tokens,
-        })
+            "passes": synthesis_total <= max_request_tokens,
+            "prompt_characters": len(synthesis_prompt),
+            "message_count": len(synthesis_messages),
+            "formatted_messages_sha256": hashlib.sha256(json.dumps(
+                synthesis_messages, ensure_ascii=False, separators=(",", ":")
+            ).encode("utf-8")).hexdigest(),
+        }
+        if not synthesis_record["passes"]:
+            violations.append({
+                "request_kind": "final_cue_synthesis",
+                "total_request_tokens": synthesis_total,
+                "configured_request_ceiling": max_request_tokens,
+            })
 
     return {
         "schema_version": "nim-exact-token-preflight-v1",

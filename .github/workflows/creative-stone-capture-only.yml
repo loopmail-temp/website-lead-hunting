@@ -114,3 +114,5 @@ jobs:
             echo "- This workflow does not dispatch visual review or NIM assessment."
             echo "- Fresh PNGs and SHA-256 manifest are uploaded as a workflow artifact."
           } >> "$GITHUB_STEP_SUMMARY"
+
+# Re-run capture-only after compact-only evidence preflight validation; never invokes NIM.

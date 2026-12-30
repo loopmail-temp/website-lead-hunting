@@ -129,10 +129,11 @@ def test_compaction_bounds_nested_derived_signals_and_bridge_after_final_assembl
     assert len(restored["browser_dom_ground_truth"]["desktop"]["text_blocks"]) == 80
     assert len(restored["browser_dom_ground_truth"]["desktop"]["headings"]) == 40
     for viewport in ("desktop", "mobile"):
-        headings_ref = packet["browser_dom_ground_truth"][viewport]["headings"]
-        assert headings_ref["$evidence_ref"].startswith("ev_")
-        assert headings_ref["$canonical_path"] == "$.browser_dom_ground_truth.desktop.headings"
-        assert headings_ref["$occurrence_path"] == f"$.browser_dom_ground_truth.{viewport}.headings"
+        # This list is larger than one bounded canonical record. Keep it inline
+        # so a reference never points to a value fragmented across model calls.
+        headings_inline = packet["browser_dom_ground_truth"][viewport]["headings"]
+        assert isinstance(headings_inline, list)
+        assert len(headings_inline) == 40
     assert len(restored["views"]["view_0"]["ocr_words"]) == 160
     assert restored["views"]["view_0"]["ocr_text"] == "page evidence " * 1000
 
@@ -235,17 +236,17 @@ def test_design_freshness_consistency_check_accepts_aligned_dated_judgment():
 
 
 
-def test_evidence_batch_uses_64k_completion_budget_in_preflight():
-    assert EVIDENCE_BATCH_COMPLETION_TOKENS == 64_000
-    assert EVIDENCE_BATCH_MAX_PROMPT_TOKENS == 131_745
-    assert _estimate_evidence_batch_prompt_tokens("prompt", lambda _: 18_650) == 82_650
+def test_evidence_batch_uses_compact_completion_budget_in_preflight():
+    assert EVIDENCE_BATCH_COMPLETION_TOKENS == 4_096
+    assert EVIDENCE_BATCH_MAX_PROMPT_TOKENS == 65_536
+    assert _estimate_evidence_batch_prompt_tokens("prompt", lambda _: 18_650) == 22_746
 
 
 def test_evidence_batch_truncation_still_fails_closed_without_repair():
     batch = {"batch_index": 0, "batch_count": 3}
     truncated = {
         "choices": [{"finish_reason": "length"}],
-        "usage": {"completion_tokens": 64_000},
+        "usage": {"completion_tokens": 4_096},
     }
     import pytest
     with pytest.raises(ValueError, match="truncated at the completion limit"):
@@ -346,11 +347,11 @@ def test_nim_evidence_partition_reserves_full_completion_allowance():
         _evidence_batch_input_budget,
     )
 
-    assert EVIDENCE_BATCH_COMPLETION_TOKENS == 64_000
-    assert _evidence_batch_input_budget() == 67_745
-    assert _evidence_batch_input_budget() + EVIDENCE_BATCH_COMPLETION_TOKENS == 131_745
-    assert EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 30_000
-    assert _evidence_batch_input_budget() - EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 37_745
+    assert EVIDENCE_BATCH_COMPLETION_TOKENS == 4_096
+    assert _evidence_batch_input_budget() == 61_440
+    assert _evidence_batch_input_budget() + EVIDENCE_BATCH_COMPLETION_TOKENS == 65_536
+    assert EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 1_024
+    assert _evidence_batch_input_budget() - EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 60_416
 
 
 def test_nim_prompt_projection_preserves_structured_ocr_rubric_suffix():
@@ -367,3 +368,75 @@ def test_nim_prompt_projection_preserves_structured_ocr_rubric_suffix():
     assert view["ocr_words"] == words
     assert view["structured_ocr_rubric_checks"] == {"desktop": {"viewport": {"width": 1440}}}
 
+
+def test_evidence_batch_prompt_uses_exact_repacked_observation_cap():
+    import pytest
+    from nim_text_evidence_adapter import build_evidence_batch_prompt
+
+    prompt = build_evidence_batch_prompt(
+        {"batch_index": 0, "max_observations": 3, "atoms": []}, {}
+    )
+    assert "Return at most 3 observations total for this batch" in prompt
+    default_prompt = build_evidence_batch_prompt({"atoms": []}, {})
+    assert "Return at most 16 observations total for this batch" in default_prompt
+
+    for invalid in (0, 17, "3", True, None):
+        with pytest.raises(ValueError, match="integer from 1 to 16"):
+            build_evidence_batch_prompt({"max_observations": invalid, "atoms": []}, {})
+
+def test_nim_observation_overflow_is_bounded_and_still_validates_grounding():
+    from nim_token_aware_pipeline import validate_batch_observations
+
+    batch = {"batch_index": 0, "atoms": [{"path": ["evidence"], "value": "grounded"}]}
+    result = {"observations": [
+        {"cue_id": "cue_a", "source_path": ["evidence"], "observation": f"finding {i}"}
+        for i in range(18)
+    ]}
+
+    validated = validate_batch_observations(result, batch, ["cue_a"], max_observations=16)
+
+    assert len(validated["observations"]) == 16
+    assert validated["observations"][0]["observation"] == "finding 0"
+    assert validated["observations"][-1]["observation"] == "finding 15"
+
+
+def test_nim_observation_overflow_does_not_bypass_unknown_cue_validation():
+    import pytest
+    from nim_token_aware_pipeline import validate_batch_observations
+
+    batch = {"batch_index": 0, "atoms": [{"path": ["evidence"], "value": "grounded"}]}
+    result = {"observations": [
+        {"cue_id": "unknown", "source_path": ["evidence"], "observation": f"finding {i}"}
+        for i in range(18)
+    ]}
+
+    with pytest.raises(ValueError, match="unknown cue_id"):
+        validate_batch_observations(result, batch, ["cue_a"], max_observations=16)
+
+
+def test_nim_observation_overflow_validates_discarded_tail_items():
+    import pytest
+    from nim_token_aware_pipeline import validate_batch_observations
+
+    batch = {"batch_index": 0, "atoms": [{"path": ["evidence"], "value": "grounded"}]}
+    valid = {"cue_id": "cue_a", "source_path": ["evidence"], "observation": "grounded finding"}
+    result = {"observations": [
+        {**valid, "observation": f"finding {i}"} for i in range(16)
+    ] + [{"cue_id": "unknown", "source_path": ["evidence"], "observation": "bad tail"}]}
+
+    with pytest.raises(ValueError, match="unknown cue_id"):
+        validate_batch_observations(result, batch, ["cue_a"], max_observations=16)
+
+
+def test_nim_observation_overflow_validates_discarded_tail_source_path():
+    import pytest
+    from nim_token_aware_pipeline import validate_batch_observations
+
+    batch = {"batch_index": 0, "atoms": [{"path": ["evidence"], "value": "grounded"}]}
+    result = {"observations": [
+        {"cue_id": "cue_a", "source_path": ["evidence"], "observation": f"finding {i}"}
+        for i in range(16)
+    ] + [{"cue_id": "cue_a", "source_path": ["invented"], "observation": "bad tail"}]}
+
+    with pytest.raises(ValueError, match="source_path not grounded"):
+        validate_batch_observations(result, batch, ["cue_a"], max_observations=16)

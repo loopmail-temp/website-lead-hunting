@@ -49,6 +49,77 @@ def extract_valid_json(text: str, predicate: Callable[[dict], bool]) -> dict | N
     return matches[0] if len(matches) == 1 else None
 
 
+def diagnose_json_response(text: str, predicate: Callable[[dict], bool] | None = None) -> dict:
+    """Return bounded, content-safe diagnostics; never include response values."""
+    if not isinstance(text, str) or not text.strip():
+        return {"failure_kind": "empty_response", "response_chars": len(text) if isinstance(text, str) else 0}
+    candidate = text.lstrip("\ufeff").strip()
+    decoder = json.JSONDecoder()
+    try:
+        parsed, end = decoder.raw_decode(candidate)
+        trailing = candidate[end:].strip()
+        if trailing:
+            candidates = list(_candidate_objects(text))
+            candidate_ranges = []
+            search_from = 0
+            for value, raw_object in candidates:
+                start = text.find(raw_object, search_from)
+                if start < 0:
+                    start = text.find(raw_object)
+                finish = start + len(raw_object) if start >= 0 else None
+                search_from = finish if finish is not None else search_from
+                try:
+                    passed = bool(predicate(value)) if predicate is not None else None
+                except Exception:
+                    passed = False
+                candidate_ranges.append({
+                    "start": start if start >= 0 else None,
+                    "end": finish,
+                    "chars": len(raw_object),
+                    "predicate_passed": passed,
+                })
+            return {
+                "failure_kind": "json_syntax_or_wrapper",
+                "response_chars": len(text),
+                "response_sha256": __import__("hashlib").sha256(text.encode("utf-8")).hexdigest(),
+                "json_error": {"type": "TrailingContent", "position": end,
+                               "message": "valid JSON followed by non-whitespace"},
+                "trailing_chars": len(trailing),
+                "candidate_count": len(candidates),
+                "valid_candidate_count": sum(1 for item in candidate_ranges if item["predicate_passed"]),
+                "candidate_ranges": candidate_ranges,
+                "open_object_count": max(0, text.count("{") - text.count("}")),
+                "open_array_count": max(0, text.count("[") - text.count("]")),
+                "starts_with_object": candidate.startswith("{"),
+                "starts_with_fence": candidate.startswith(chr(96) * 3),
+            }
+    except json.JSONDecodeError as exc:
+        return {
+            "failure_kind": "json_syntax_or_wrapper",
+            "response_chars": len(text),
+            "json_error": {"type": "JSONDecodeError", "position": exc.pos, "message": exc.msg[:120]},
+            "open_object_count": max(0, text.count("{") - text.count("}")),
+            "open_array_count": max(0, text.count("[") - text.count("]")),
+            "starts_with_object": candidate.startswith("{"),
+            "starts_with_fence": candidate.startswith(chr(96) * 3),
+        }
+    if not isinstance(parsed, dict):
+        return {"failure_kind": "wrong_top_level_type", "response_chars": len(text),
+                "top_level_type": type(parsed).__name__}
+    shape = {
+        "failure_kind": "schema_or_wrapper_mismatch",
+        "response_chars": len(text),
+        "top_level_keys": sorted(str(key) for key in parsed.keys())[:40],
+        "top_level_value_types": {str(key): type(value).__name__ for key, value in list(parsed.items())[:40]},
+    }
+    if predicate is not None:
+        try:
+            shape["predicate_passed"] = bool(predicate(parsed))
+        except Exception as exc:
+            shape["predicate_error_type"] = type(exc).__name__
+    return shape
+
+
 def _recover_complete_members(text: str, predicate: Callable[[dict], bool]) -> dict | None:
     """Recover only fully decoded top-level key/value pairs before truncation."""
     candidate = text.lstrip("\ufeff").strip()
@@ -90,7 +161,6 @@ def _recover_complete_members(text: str, predicate: Callable[[dict], bool]) -> d
             index += 1
             continue
         if index < len(candidate) and candidate[index] == "}":
-            # A fully closed object followed by other text is ambiguous, not truncation.
             return None
         if index >= len(candidate):
             break
@@ -144,4 +214,9 @@ def sanitize_json_response(text: str, predicate: Callable[[dict], bool]) -> dict
             "value": partial,
             "partial": True,
         }
-    return {"status": "failed", "method": "requires_model_repair", "text": candidate}
+    return {
+        "status": "failed",
+        "method": "requires_model_repair",
+        "text": candidate,
+        "diagnostics": diagnose_json_response(candidate, predicate),
+    }

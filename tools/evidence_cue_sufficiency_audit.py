@@ -29,26 +29,65 @@ KNOWN_UNASSESSABLE = {
 
 def paths_for(group,cue):
     # Return distinct source paths for the actual cue, not every field in its group.
-    if group.startswith("design_freshness_"):
-        vp="desktop" if group.endswith("desktop") else "mobile"
-        return ([f"design_freshness_evidence.dimensions",f"derived_visual_signals.measured_design_style",
-                 f"browser_dom_ground_truth.{vp}.text_blocks",f"navigation_quality_evidence.by_viewport.{vp}"],
-                [f"design_freshness_evidence.dimensions",f"factor_evidence.derived_visual_signals.measured_design_style",
-                 f"browser_dom_ground_truth.{vp}.text_blocks",f"navigation_quality_evidence.by_viewport.{vp}"])
+    if group in ("design_freshness_desktop", "design_freshness_mobile"):
+        vp = "desktop" if group.endswith("desktop") else "mobile"
+        views = (["desktop_top", "desktop_mid", "desktop_lower", "desktop_bottom"]
+                 if vp == "desktop" else
+                 ["mobile_top", "mobile_mid", "mobile_lower", "mobile_bottom"])
+        ocr = [f"views.{view}.ocr_text" for view in views]
+        if cue in ("overall_visual_age_desktop", "overall_visual_age_mobile",
+                   "multiple_areas_dated_desktop", "multiple_areas_dated_mobile"):
+            p = ["design_freshness_evidence.dimensions"] + ocr + [
+                f"browser_dom_ground_truth.{vp}.sections"]
+        elif cue in ("legacy_typography_branding_desktop", "legacy_typography_branding_mobile"):
+            p = ocr + [f"browser_dom_ground_truth.{vp}.headings"]
+        elif cue in ("legacy_navigation_controls_desktop", "legacy_navigation_controls_mobile"):
+            p = [f"navigation_quality_evidence.by_viewport.{vp}.roots",
+                 f"navigation_quality_evidence.by_viewport.{vp}.controls"] + ocr[:1]
+        elif cue in ("legacy_section_presentation_desktop", "legacy_section_presentation_mobile"):
+            p = [f"browser_dom_ground_truth.{vp}.sections"] + ocr
+        elif cue in ("legacy_color_surface_desktop", "legacy_color_surface_mobile"):
+            p = ["factor_evidence.derived_visual_signals.measured_design_style",
+                 "design_freshness_evidence.dimensions"]
+        else:
+            p = ["design_freshness_evidence.dimensions"] + ocr
+        return p, p
     if group=="design_freshness_modern_evidence":
-        p=["design_freshness_evidence.dimensions","design_freshness_evidence.evaluation_dimensions",
-           "browser_dom_ground_truth.desktop.text_blocks","browser_dom_ground_truth.mobile.text_blocks",
-           "browser_dom_ground_truth.desktop.sections","browser_dom_ground_truth.mobile.sections"]
+        p = [
+            "design_freshness_evidence.dimensions",
+            "browser_dom_ground_truth.desktop.headings",
+            "browser_dom_ground_truth.desktop.sections",
+            "browser_dom_ground_truth.mobile.headings",
+            "browser_dom_ground_truth.mobile.sections",
+        ]
         return p,p
     if group=="readability":
-        if cue=="small_body_text": p=["views.*.typography","browser_dom_ground_truth.*.text_blocks"]
-        elif cue=="low_contrast_text": p=["views.desktop_bottom_text_detail.ocr_text","views.mobile_bottom_text_detail.ocr_text","browser_dom_ground_truth.*.text_blocks"]
-        elif cue=="dense_paragraphs": p=["views.*.ocr_text","browser_dom_ground_truth.*.text_blocks"]
-        elif cue=="recurring_readability_problem": p=["views.*.ocr_text","browser_dom_ground_truth.*.sections","browser_dom_ground_truth.*.text_blocks"]
-        elif cue=="bottom_dark_text_legibility": p=["views.desktop_bottom_text_detail.ocr_text","views.mobile_bottom_text_detail.ocr_text","browser_dom_ground_truth.*.text_blocks"]
-        elif cue=="mobile_headline_clipping": p=["ocr_structural_checks.mobile.headings","ocr_structural_checks.mobile.mobile_headline_clipping_candidates"]
-        elif cue=="accessibility_widget_obstruction": p=["ocr_structural_checks.mobile.floating_accessibility_candidates","ocr_structural_checks.mobile.accessibility_overlaps"]
-        else: p=["views.*.ocr_text","browser_dom_ground_truth.*.text_blocks","browser_dom_ground_truth.*.sections"]
+        text = "browser_dom_ground_truth.*.text_blocks.*.text"
+        if cue=="small_body_text":
+            p=["views.*.typography.font_size","views.*.typography.line_height"]
+        elif cue=="low_contrast_text":
+            p=["views.desktop_bottom_text_detail.ocr_text",
+               "views.mobile_bottom_text_detail.ocr_text",
+               "browser_dom_ground_truth.*.text_blocks.*.color",
+               "browser_dom_ground_truth.*.text_blocks.*.background_color",
+               "browser_dom_ground_truth.*.text_blocks.*.contrast_ratio"]
+        elif cue=="dense_paragraphs":
+            p=[text,"browser_dom_ground_truth.*.sections.*.name"]
+        elif cue=="recurring_readability_problem":
+            p=[text,"browser_dom_ground_truth.*.sections.*.name"]
+        elif cue=="bottom_dark_text_legibility":
+            p=["views.desktop_bottom_text_detail.ocr_text",
+               "views.mobile_bottom_text_detail.ocr_text",
+               "browser_dom_ground_truth.*.text_blocks.*.color",
+               "browser_dom_ground_truth.*.text_blocks.*.background_color"]
+        elif cue=="mobile_headline_clipping":
+            p=["ocr_structural_checks.mobile.headings",
+               "ocr_structural_checks.mobile.mobile_headline_clipping_candidates"]
+        elif cue=="accessibility_widget_obstruction":
+            p=["ocr_structural_checks.mobile.floating_accessibility_candidates",
+               "ocr_structural_checks.mobile.accessibility_overlaps"]
+        else:
+            p=["views.*.ocr_text",text,"browser_dom_ground_truth.*.sections.*.name"]
         return p,p
     if group=="layout_mobile":
         if cue in ("mobile_horizontal_clipping","horizontal_scroll_needed"):

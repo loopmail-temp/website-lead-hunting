@@ -73,6 +73,7 @@ def test_actual_adapter_rejects_repair_that_fails_original_evidence_predicate(mo
         assert request_kind == "json_format_repair"
         return {"model": "test/nim-repair"}, json.dumps(altered)
 
+    monkeypatch.setattr(adapter, "_preflight_json_repair_budget", lambda prompt: {"prompt_tokens": 123, "completion_tokens": 4096, "request_ceiling": 131745, "context_reserve": 1024})
     monkeypatch.setattr(adapter, "_post_text", fake_post_text)
     monkeypatch.setattr(adapter, "CURRENT_API_KEY", "controlled-test-key", raising=False)
 
@@ -90,6 +91,7 @@ def test_repair_failure_logs_bounded_sanitized_cause(monkeypatch, capsys):
                           request_kind="primary_assessment"):
         raise RuntimeError("provider timeout; token=super-secret-value https://example.test/path?key=private")
 
+    monkeypatch.setattr(adapter, "_preflight_json_repair_budget", lambda prompt: {"prompt_tokens": 123, "completion_tokens": 4096, "request_ceiling": 131745, "context_reserve": 1024})
     monkeypatch.setattr(adapter, "_post_text", failing_post_text)
     monkeypatch.setattr(adapter, "CURRENT_API_KEY", "controlled-test-key", raising=False)
     with pytest.raises(ValueError, match="could not be recovered"):
@@ -101,3 +103,39 @@ def test_repair_failure_logs_bounded_sanitized_cause(monkeypatch, capsys):
     assert "super-secret-value" not in failure["error_summary"]
     assert "private" not in failure["error_summary"]
     assert len(failure["error_summary"]) <= 240
+
+
+
+def test_repair_uses_full_original_and_rejects_completion_at_token_cap(monkeypatch, capsys):
+    original = '{"answers":{"mobile_navigation":"yes"},"evidence":{"mobile_navigation":"' + ("DOM evidence " * 2200) + 'CUT_MARKER'
+    captured = {}
+
+    def fake_preflight(prompt):
+        assert "CUT_MARKER" in prompt
+        assert len(prompt) > 24000
+        return {"prompt_tokens": 9000, "completion_tokens": 12000,
+                "request_ceiling": 131745, "context_reserve": 1024}
+
+    def fake_post_text(api_key, prompt, max_tokens=8192, state=None, assets=None,
+                       request_kind="primary_assessment"):
+        captured["prompt"] = prompt
+        captured["max_tokens"] = max_tokens
+        return {"model": "test/nim-repair",
+                "choices": [{"finish_reason": "length"}],
+                "usage": {"completion_tokens": max_tokens}}, json.dumps({
+                    "answers": {"mobile_navigation": "yes"},
+                    "evidence": {"mobile_navigation": "DOM: recovered"}
+                })
+
+    monkeypatch.setattr(adapter, "_preflight_json_repair_budget", fake_preflight)
+    monkeypatch.setattr(adapter, "_post_text", fake_post_text)
+    monkeypatch.setattr(adapter, "CURRENT_API_KEY", "controlled-test-key", raising=False)
+
+    with pytest.raises(ValueError, match="could not be recovered"):
+        adapter._parse_json(original, evidence_schema)
+
+    assert "CUT_MARKER" in captured["prompt"]
+    assert captured["max_tokens"] == 12000
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert any(event.get("event") == "nim_json_repair_rejected" and
+               event.get("reason") == "repair_completion_hit_token_limit" for event in events)

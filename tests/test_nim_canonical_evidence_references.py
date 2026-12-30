@@ -22,16 +22,16 @@ class CanonicalEvidenceReferenceTests(unittest.TestCase):
             "views": {
                 "desktop_top": {"ocr": repeated, "datedness": {"cue": "legacy navigation", "source_view": "desktop_top"}},
                 "desktop_mid": {"ocr": copy.deepcopy(repeated), "datedness": {"cue": "dated divider", "source_view": "desktop_mid"}},
-                "desktop_lower": {"ocr_text": "Unique lower page evidence."},
-                "desktop_bottom": {"ocr_text": "Unique desktop footer evidence."},
-                "mobile_top": {"ocr_text": "Unique mobile top evidence."},
-                "mobile_mid": {"ocr_text": "Unique mobile mid evidence."},
-                "mobile_lower": {"ocr_text": "Unique mobile lower evidence."},
-                "mobile_bottom": {"ocr_text": "Unique mobile footer evidence."},
+                "desktop_lower": {"ocr_text": "Unique lower page evidence.", "ocr_words": [{"text": "Unique lower page evidence."}]},
+                "desktop_bottom": {"ocr_text": "Unique desktop footer evidence.", "ocr_words": [{"text": "Unique desktop footer evidence."}]},
+                "mobile_top": {"ocr_text": "Unique mobile top evidence.", "ocr_words": [{"text": "Unique mobile top evidence."}]},
+                "mobile_mid": {"ocr_text": "Unique mobile mid evidence.", "ocr_words": [{"text": "Unique mobile mid evidence."}]},
+                "mobile_lower": {"ocr_text": "Unique mobile lower evidence.", "ocr_words": [{"text": "Unique mobile lower evidence."}]},
+                "mobile_bottom": {"ocr_text": "Unique mobile footer evidence.", "ocr_words": [{"text": "Unique mobile footer evidence."}]},
                 "desktop_scroll_sequence": {"positions": [0, 900, 1800]},
                 "mobile_scroll_sequence": {"positions": [0, 700, 1400]},
-                "desktop_bottom_text_detail": {"ocr_text": "Small dated footer text at x=18 y=790."},
-                "mobile_bottom_text_detail": {"ocr_text": "Small dated footer text at x=12 y=810."},
+                "desktop_bottom_text_detail": {"ocr_text": "Small dated footer text at x=18 y=790.", "ocr_words": [{"text": "Small dated footer text at x=18 y=790."}]},
+                "mobile_bottom_text_detail": {"ocr_text": "Small dated footer text at x=12 y=810.", "ocr_words": [{"text": "Small dated footer text at x=12 y=810."}]},
             },
             "datedness_evidence": {
                 "indicator": "legacy gradient and compact navigation",
@@ -41,6 +41,56 @@ class CanonicalEvidenceReferenceTests(unittest.TestCase):
                 ],
             },
         }
+
+    def test_compact_only_mode_bypasses_deduplication_and_keeps_repeats_inline(self):
+        original = self.make_packet()
+        previous = adapter.DEDUPLICATE_NIM_EVIDENCE
+        try:
+            adapter.DEDUPLICATE_NIM_EVIDENCE = False
+            prepared = adapter.prepare_nim_evidence_packet(original)
+        finally:
+            adapter.DEDUPLICATE_NIM_EVIDENCE = previous
+
+        self.assertNotIn("$canonical_evidence_objects", prepared)
+        self.assertNotIn("$evidence_reference_format", prepared)
+        self.assertEqual(prepared["views"]["desktop_top"]["ocr"],
+                         prepared["views"]["desktop_mid"]["ocr"])
+        self.assertEqual(len(prepared["views"]), 12)
+        self.assertFalse(prepared["screenshots_sent_to_nim"])
+        self.assertFalse(prepared["image_payloads_sent_to_nim"])
+
+    def test_compact_only_card_evidence_keeps_repeated_structures_inline(self):
+        original = self.make_packet()
+        previous = adapter.CURRENT_RAW_PACKET
+        try:
+            adapter.CURRENT_RAW_PACKET = original
+            prompt = adapter.compact_card_evidence_text()
+        finally:
+            adapter.CURRENT_RAW_PACKET = previous
+        self.assertIn('"desktop_top"', prompt)
+        self.assertIn('"desktop_mid"', prompt)
+        self.assertNotIn('$evidence_ref', prompt)
+        self.assertNotIn('$canonical_evidence_objects', prompt)
+
+    def test_compact_only_batch_prompt_does_not_expect_canonical_references(self):
+        prompt = adapter.build_evidence_batch_prompt(
+            {"batch_index": 0, "batch_count": 1, "atoms": [{"path": ["views", "desktop_top"], "value": {"text": "inline"}}]},
+            {"layout": [{"id": "layout", "question": "What is present?"}]},
+        )
+        self.assertIn("Repeated evidence structures remain inline", prompt)
+        self.assertNotIn("canonical object record", prompt)
+
+    def test_deduplication_can_be_reenabled_without_changing_compaction_helper(self):
+        original = self.make_packet()
+        previous = adapter.DEDUPLICATE_NIM_EVIDENCE
+        try:
+            adapter.DEDUPLICATE_NIM_EVIDENCE = True
+            prepared = adapter.prepare_nim_evidence_packet(original)
+        finally:
+            adapter.DEDUPLICATE_NIM_EVIDENCE = previous
+
+        self.assertIn("$canonical_evidence_objects", prepared)
+        self.assertIn("$evidence_reference_format", prepared)
 
     def test_all_references_reconstruct_exact_original_packet(self):
         original = self.make_packet()
@@ -124,6 +174,15 @@ class CanonicalEvidenceReferenceTests(unittest.TestCase):
             self.assertEqual(reference["$canonical_path"], record["canonical_path"])
             self.assertEqual(len(record["sha256"]), 64)
             self.assertEqual(reference["$sha256"], record["sha256"])
+
+    def test_oversized_repeated_objects_remain_inline_for_batch_local_resolution(self):
+        repeated = {"large_text": "captured evidence " * 900}
+        packet = {"left": copy.deepcopy(repeated), "right": copy.deepcopy(repeated)}
+        compacted = adapter.compact_evidence_packet(packet)
+        self.assertEqual(compacted["$canonical_evidence_objects"], {})
+        self.assertEqual(compacted["left"], repeated)
+        self.assertEqual(compacted["right"], repeated)
+        self.assertEqual(adapter.resolve_evidence_references(compacted)["left"], repeated)
 
     def test_factor_evidence_bridge_resolves_when_top_level_copy_is_deduplicated(self):
         bridge = {

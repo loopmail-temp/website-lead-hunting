@@ -1,0 +1,92 @@
+name: Offline merged cue registry tests
+
+on:
+  push:
+    branches: [duckai-chatgpt]
+    paths:
+      - .github/offline-cue-registry-trigger
+      - .github/workflows/offline-cue-registry-tests.yml
+      - tools/assessment_import_boundary.py
+      - tools/run_website_ocr_assessment.py
+      - .github/workflows/website-ocr-assessment.yml
+      - tools/merged_cue_registry.py
+      - tools/nim_visual_cue_calibration_v9.py
+      - tools/evidence_cue_sufficiency_audit.py
+      - tools/nim_text_evidence_adapter.py
+      - tools/nim_cue_partitioning.py
+      - tools/evidence_reduction_experiment.py
+      - tools/nim_token_aware_pipeline.py
+      - tests/test_nim_text_evidence_packet.py
+      - tests/test_merged_cue_registry.py
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: duckai-chatgpt
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install offline runtime and test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check pytest==8.3.5 pytest-socket numpy pillow pytesseract opencv-python-headless playwright==1.58.0
+      - name: Import production registry under evaluator-first path order
+        env:
+          PYTHONPATH: ${{ github.workspace }}/tools
+        run: |
+          python - <<'PY'
+          import sys
+          import tempfile
+          from pathlib import Path
+          with tempfile.TemporaryDirectory() as temp_dir:
+              evaluator_tools = Path(temp_dir) / "tools"
+              evaluator_tools.mkdir()
+              scorer_source = Path("tools/visual_factor_scoring.py").read_text(encoding="utf-8")
+              assert 'ASSESSMENT_VERSION = "fixed-factors-v26"' in scorer_source
+              (evaluator_tools / "visual_factor_scoring.py").write_text(
+                  scorer_source.replace(
+                      'ASSESSMENT_VERSION = "fixed-factors-v26"',
+                      'ASSESSMENT_VERSION = "fixed-factors-v25"',
+                      1,
+                  ),
+                  encoding="utf-8",
+              )
+              sys.path.insert(0, str(evaluator_tools))
+              from assessment_import_boundary import configure_assessment_imports
+              configure_assessment_imports(evaluator_tools)
+              from merged_cue_registry import ALL_CUE_IDS, CUE_METADATA, CUE_QUESTIONS
+              from nim_text_evidence_adapter import prepare_nim_evidence_packet
+              assert len(ALL_CUE_IDS) == 74, f"Expected 74 approved cues; found {len(ALL_CUE_IDS)}"
+              assert set(CUE_METADATA) == set(ALL_CUE_IDS)
+              question_ids = {cue_id for entries in CUE_QUESTIONS.values() for cue_id, question in entries if question.strip()}
+              assert question_ids == set(ALL_CUE_IDS), "Question inventory and metadata inventory differ"
+              assert callable(prepare_nim_evidence_packet), "Production packet preparation entry point unavailable"
+              import visual_factor_scoring
+              assert Path(visual_factor_scoring.__file__).resolve() == evaluator_tools / "visual_factor_scoring.py"
+              assert visual_factor_scoring.ASSESSMENT_VERSION == "fixed-factors-v25"
+              print(f"Production evaluator-first import boundary passed: {len(ALL_CUE_IDS)} cues; scorer fixed-factors-v25")
+          PY
+      - name: Compile changed modules
+        env:
+          PYTHONPATH: ${{ github.workspace }}/tools
+        run: |
+          python -m py_compile tools/assessment_import_boundary.py
+          python -m py_compile tools/run_website_ocr_assessment.py
+          python -m py_compile tools/merged_cue_registry.py
+          python -m py_compile tools/evidence_cue_sufficiency_audit.py
+          python -m py_compile tools/nim_cue_partitioning.py
+          python -m py_compile tools/nim_text_evidence_adapter.py
+          python -m py_compile tools/evidence_reduction_experiment.py
+          python -m py_compile tools/nim_token_aware_pipeline.py
+      - name: Run offline cue and reconstruction tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/tools
+        run: |
+          python -m pytest --collect-only -q tests/test_merged_cue_registry.py tests/test_nim_cue_partitioning.py tests/test_nim_text_evidence_packet.py
+          python -m pytest -q tests/test_merged_cue_registry.py tests/test_nim_cue_partitioning.py tests/test_nim_text_evidence_packet.py --disable-socket --allow-hosts=localhost,127.0.0.1,::1

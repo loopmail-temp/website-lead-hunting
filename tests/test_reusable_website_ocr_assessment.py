@@ -28,12 +28,16 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('"status") == "validated"', scoring)
         self.assertIn("no_affirmative_modern_design_evidence", scoring)
 
-    def test_runner_delivers_complete_factor_bridge_to_each_text_only_nim_request(self):
+    def test_runner_verifies_complete_factor_bridge_across_all_text_only_partitions(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn('target_packet["factor_evidence_bridge"]=factor_evidence_bridge', source)
         self.assertIn("bridge_serialized in str(prompt)", source)
         self.assertIn("adapter.CURRENT_EVIDENCE_TEXT in str(prompt)", source)
-        self.assertIn("NIM request blocked: complete factor_evidence_bridge", source)
+        self.assertIn("bridge_atom_count", source)
+        self.assertIn("batch_manifest_present", source)
+        self.assertIn("bridge_partition_coverage_verified", source)
+        self.assertIn("complete factor evidence bridge partition coverage was not verified", source)
+        self.assertIn("reconstruction_verified_before_requests", source)
         self.assertIn('"evidence_delivery_audit":response.get("evidence_delivery_audit")', source)
         self.assertIn("interaction_behavior_assessment", source)
         self.assertIn("interaction_outcome_classification", source)

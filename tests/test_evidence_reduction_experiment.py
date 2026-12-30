@@ -4,6 +4,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT/"tools"))
 from evidence_reduction_experiment import build_reduced_packet, VIEWS, REQUIRED
 from evidence_cue_sufficiency_audit import audit
+import nim_text_evidence_adapter as adapter
 
 class EvidenceReductionTests(unittest.TestCase):
     def sample(self):
@@ -64,7 +65,7 @@ class EvidenceReductionTests(unittest.TestCase):
                    "navigation_quality_evidence":{"by_viewport":{"desktop":{}}}}
         result = audit(full, reduced)
         row = next(row for row in result["cue_rows"] if row["cue_id"] == "overall_visual_age_desktop")
-        self.assertEqual(row["status"], "structural_paths_present_only")
+        self.assertEqual(row["status"], "source_packet_insufficient")
         result=audit({}, {})
         self.assertEqual(result["cue_count"],58)
         self.assertTrue(result["all_cues_mapped"])
@@ -94,6 +95,24 @@ class EvidenceReductionTests(unittest.TestCase):
         self.assertEqual(reduced["value_level_evidence"]["viewport_target_visibility"][0]["viewport_intersecting_count"],1)
         self.assertEqual(reduced["value_level_evidence"]["headline_geometry"]["mobile"][0]["clipping_evidence"],"not_established")
         self.assertEqual(reduced["value_level_evidence"]["contrast"]["mobile"]["samples"][0]["recomputed_ratio"],21.0)
+
+    def test_audit_reports_retained_and_omitted_field_policies(self):
+        reduced,audit=build_reduced_packet(self.sample())
+        self.assertIn("views",audit["retained_field_policy"])
+        self.assertIn("ocr_words",audit["omitted_field_policy"]["views"][0])
+        self.assertIn("capture_metadata",audit["omitted_field_policy"]["capture_metadata"][0])
+        self.assertEqual(audit["experiment_type"],"offline_factor_oriented_prompt_projection")
+
+    def test_production_prompt_projection_uses_reduced_packet_and_emits_cue_audit(self):
+        source=self.sample()
+        source["capture_metadata"]={"large_capture_detail":"local-only"}
+        prepared=adapter.prepare_nim_evidence_packet(source)
+        self.assertEqual(set(prepared["views"]),set(VIEWS))
+        self.assertNotIn("capture_metadata",prepared)
+        self.assertIn("$evidence_reduction",prepared)
+        self.assertTrue(adapter.CURRENT_REDUCTION_AUDIT["all_required_factor_sections_present"])
+        self.assertEqual(adapter.CURRENT_CUE_SUFFICIENCY_AUDIT["cue_count"],58)
+        self.assertFalse(adapter.DEDUPLICATE_NIM_EVIDENCE)
 
     def test_offline_experiment_never_scores_or_calls_nim(self):
         _,audit=build_reduced_packet(self.sample())

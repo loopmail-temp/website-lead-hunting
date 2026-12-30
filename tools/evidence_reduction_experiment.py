@@ -118,7 +118,27 @@ def build_reduced_packet(source):
       "broken_images":bool(dom and bridge.get("image_quality")),
       "image_quality":bool(review.get("image_quality") and bridge.get("image_quality")),
       "interactions":bool(audit.get("outcome_classification") and audit.get("viewports"))}
-    audit_out={"schema_version":"evidence-reduction-audit-v1","experiment_type":"offline_packet_projection_only",
+    retained_policy={
+      "views":["view","dimensions_px","ocr_text","regional_ocr_text","ocr_word_count","ocr_mean_confidence","typography","pixel_metrics","limits","regional_crops[].crop_id/bounds_px/ocr_text/ocr_word_count/ocr_mean_confidence/viewport_px/parent_view"],
+      "browser_dom_ground_truth":["title","url","viewport","layout_viewport","visual_viewport","device_pixel_ratio","document","body_background","footer_text","headings","sections","image_count","loaded_image_count","failed_image_count","pending_image_count","geometrically_visible_image_count","http_status","emulation_profile","failed_image_records","text_blocks"],
+      "ocr_structural_checks":["viewport","screen","visual_viewport","device_pixel_ratio","viewport_meta","document","headings","floating_accessibility_candidates","important_elements","accessibility_overlaps","bootstrap_resource_urls","bootstrap_markup_hints","bootstrap_dependency_evidence","bootstrap_resource_entries","http_status","failed_requests","runtime_errors","bootstrap_integrity_state","mobile_headline_clipping_candidates"],
+      "phase1_layout_diagnostics":["capture binding and scoring-boundary metadata; viewport profile geometry; touch-target summaries; below-threshold/blocked mobile targets; header target geometry and overlaps; named landmarks"],
+      "factor_evidence_bridge":["schema_version","hero_imagery","image_quality","privacy","scoring"],
+      "factor_review_packet":["schema_version","assessment","calibration_status","captured_views","design_freshness","required_human_decisions","production_scoring_changed","score_eligibility_changed"],
+      "interaction_functional_audit":["complete source audit retained once under factor_evidence"],
+      "navigation_and_transport":["navigation_quality_evidence","mobile_navigation_interaction","transport_health"],
+      "local_only":["capture_metadata (full browser capture manifest retained in original capture/audit artifact)"]
+    }
+    omitted_policy={
+      "views":["ocr_words and ocr_pass_observations (redundant OCR token-level representations; retained OCR text and word counts)","regional_crops[].ocr_words (redundant token-level crop representation; retained crop OCR text)"],
+      "browser_dom_ground_truth":["links (navigation inventory is retained separately)","full image records except failed-image records (retained aggregate counts and failed-image details)","raw navigation inventories when navigation_quality_evidence is present"],
+      "phase1_layout_diagnostics":["full interactive-target inventories and non-header overlap samples (retained compact target summaries and relevant mobile/header geometry)"],
+      "factor_evidence_bridge":["interactions duplicate (interaction_functional_audit is retained as the authoritative interaction evidence)","hero_visual_evidence/image_quality duplicate review summaries when authoritative bridge data is present"],
+      "derived_visual_signals":["non-factor diagnostic measurements not mapped to production cue evidence"],
+      "capture_metadata":["capture_metadata omitted from NIM prompt; full manifest retained in original capture and raw audit artifacts"]
+    }
+    audit_out={"schema_version":"evidence-reduction-audit-v1","experiment_type":"offline_factor_oriented_prompt_projection",
+      "retained_field_policy":retained_policy,"omitted_field_policy":omitted_policy,
       "source_packet_sha256":hashlib.sha256(json.dumps(source,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest(),
       "source_top_level_fields":sorted(source),"retained_view_count":len(reduced["views"]),"expected_view_count":len(VIEWS),
       "required_factors":list(REQUIRED),"optional_factors":list(OPTIONAL),"factor_evidence_presence":present,

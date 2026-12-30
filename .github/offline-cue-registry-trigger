@@ -1,0 +1,11 @@
+Run offline merged cue registry and reconstruction tests only.
+rerun-after-test-syntax-fix
+rerun-after-registry-syntax-fix
+rerun-after-cue-selection-test-fix
+rerun-after-freshness-audit-expectation-fix
+rerun-after-merged-projection-integration-fix
+
+# offline-production-import-smoke-test-2026-12-29
+
+# evaluator-first-import-boundary-regression-2026-12-29
+# coverage-diagnostics-regression-2026-12-30

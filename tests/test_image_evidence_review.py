@@ -7,6 +7,16 @@ from image_evidence_review import build_image_evidence_review
 
 
 class ImageEvidenceReviewTests(unittest.TestCase):
+    def test_captioner_failure_detail_is_preserved_for_factor_debugging(self):
+        failure = {"stage": "processor_load", "error_type": "ValueError",
+                   "message": "unsupported processor configuration"}
+        hero = {"status": "captions_incomplete", "images": [
+            {"viewport": "desktop", "capture_status": "complete", "caption_status": "unavailable",
+             "caption_error": failure, "ocr": {"status": "complete", "text": ""}},
+        ]}
+        result = build_image_evidence_review(hero, {"assets": []})
+        self.assertEqual(result["hero_imagery"]["by_viewport"]["desktop"]["caption_error"], failure)
+
     def test_hero_is_reported_per_viewport_with_caption_consistency(self):
         hero = {"status": "captioned", "candidate_count": 2, "images": [
             {"viewport": "desktop", "capture_status": "complete", "kind": "css_background",

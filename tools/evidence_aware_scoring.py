@@ -130,8 +130,10 @@ def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
         side = "modern" if cue in MODERN_DESIGN_CUE_DIMENSIONS else "dated"
         note = str(cue_evidence.get(cue) or "")
         found = set()
-        for match in re.finditer(r"\bArea\s*:\s*([^;\n]+)", note, re.I):
-            label = match.group(1).strip().casefold()
+        area_labels = [match.group(1).strip() for match in
+                       re.finditer(r"\bArea\s*:\s*([^;\n]+)", note, re.I)]
+        for label_text in area_labels:
+            label = label_text.casefold()
             for area, names in aliases.items():
                 if any(name in label for name in names):
                     found.add(area)
@@ -149,7 +151,20 @@ def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
         strong = _dated_indicator_families(note) if side == "dated" else []
         weak = _weak_dated_corroborators(note, dimension) if side == "dated" else []
         indicator_ok = (_modern_visual_indicator(cue, dimension, note) if side == "modern" else bool(strong or weak))
-        if tagged and found and dim.get("status") == "evidence_available" and relevant and indicator_ok:
+        failed_requirements = []
+        if not area_labels:
+            failed_requirements.append("missing_area_tag")
+        elif not found:
+            failed_requirements.append("unrecognized_named_area")
+        if not tagged:
+            failed_requirements.append("missing_measurement_tag")
+        if dim.get("status") != "evidence_available" or not relevant:
+            failed_requirements.append("missing_dimension_specific_measurement")
+        if not indicator_ok:
+            failed_requirements.append(
+                "missing_modern_visual_indicator" if side == "modern"
+                else "missing_dated_visual_indicator")
+        if not failed_requirements:
             sd[side].add(dimension)
             areas[side].update(found)
             if side == "modern":
@@ -164,11 +179,22 @@ def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
                     weak_roots.setdefault(root, {"dimension": dimension, "area": root[1],
                                                  "indicator": indicator, "cue_id": cue})
         else:
-            reason = ("missing_modern_visual_indicator" if side == "modern" and not indicator_ok
-                      else "weak_dated_indicator_cannot_establish_datedness" if side == "dated" and weak and not strong
-                      else "missing_dated_visual_indicator" if side == "dated" and not indicator_ok
-                      else "missing_dimension_specific_area_measurement_evidence")
-            rejected.append({"cue_id": cue, "side": side, "dimension": dimension, "reason": reason})
+            if side == "dated" and weak and not strong:
+                failed_requirements = [
+                    "weak_dated_indicator_cannot_establish_datedness"
+                    if item == "missing_dated_visual_indicator" else item
+                    for item in failed_requirements
+                ]
+            rejected.append({
+                "cue_id": cue, "side": side, "dimension": dimension,
+                "reason": failed_requirements[0],
+                "failed_requirements": failed_requirements,
+                "area_labels": area_labels,
+                "recognized_areas": sorted(found),
+                "dimension_measurement_keys": sorted({
+                    str(key) for item in relevant for key in item.get("measurements", {})
+                }),
+            })
     strong_count, weak_count = len(dated_roots), len(weak_roots)
     dated_sufficient = strong_count >= 1 and covered >= 4
     modern_sufficient = (len(supported["modern"]) >= 3 and len(sd["modern"]) >= 3

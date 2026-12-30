@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from evidence_aware_scoring import apply_evidence_gates, score_replicate, REQUIRED_FACTORS, OPTIONAL_FACTORS
 from readability_severity import READABILITY_CUES
 
@@ -36,6 +37,15 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(design["state"], "uncertain")
         self.assertEqual(design["evidence_gate"]["reason"],
                          "no_affirmative_modern_design_evidence")
+
+    def test_design_prompts_explain_the_gate_requirements(self):
+        root = Path(__file__).resolve().parents[1]
+        rubric = (root / "tools" / "nim_ocr_text_rubric_v1.py").read_text(encoding="utf-8")
+        focused = (root / "tools" / "run_website_ocr_assessment.py").read_text(encoding="utf-8")
+        self.assertIn("Coherent counts, ratios, palettes, and control styles", rubric)
+        self.assertIn("variable font/axes", rubric)
+        self.assertIn("Area must identify a page region actually present in the packet", focused)
+        self.assertIn("If no listed pattern is directly supported", focused)
 
     def test_clean_design_can_pass_with_six_dimension_modern_evidence(self):
         cues = {
@@ -107,7 +117,13 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(design["state"], "uncertain")
         self.assertEqual(design["evidence_gate"]["reason"], "no_affirmative_modern_design_evidence")
         rejected = design["evidence_gate"]["reconciliation"]["rejected_cues"]
-        self.assertTrue(all(item["reason"] == "missing_modern_visual_indicator" for item in rejected))
+        hierarchy = next(item for item in rejected
+                         if item["cue_id"] == "modern_hierarchy_coherent")
+        self.assertIn("missing_modern_visual_indicator", hierarchy["failed_requirements"])
+        self.assertIn("missing_area_tag", next(item for item in rejected
+                                                if item["cue_id"] == "modern_typography_coherent")["failed_requirements"])
+        self.assertEqual(hierarchy["area_labels"], ["desktop hero", "desktop footer"])
+        self.assertTrue(hierarchy["dimension_measurement_keys"])
 
     def test_clean_design_stays_uncertain_when_modern_evidence_is_too_thin(self):
         cues = {"modern_hierarchy_coherent": "yes", "modern_typography_coherent": "yes"}
