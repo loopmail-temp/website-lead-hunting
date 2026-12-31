@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One isolated Duck.ai conversation per page, four screenshots each, one aggregate."""
-import argparse,json,subprocess,sys
+import argparse,json,subprocess,sys,tempfile
 from pathlib import Path
 
 def load(p): return json.loads(Path(p).read_text(encoding="utf-8"))
@@ -24,9 +24,10 @@ def main():
   gc["capture_limitations"]=list(ctx.get("capture_limitations",[]))+[f"Only the four {page} screenshots are attached in this independent conversation; the other five page groups are evaluated in separate isolated conversations."]
   cp=gd/"context.json"; dump(cp,gc)
   out=gd/"response.md"; mp=gd/"metadata.json"; net=gd/"network.log"
-  cmd=[sys.executable,a.runner,"--stage-name",f"creative_stone_{key}","--input-file",a.input_file,"--instructions-file",a.instructions_file,"--context-file",str(cp),"--output-file",str(out),"--metadata-output-file",str(mp),"--success-screenshot",str(gd/"response.png"),"--error-screenshot",str(gd/"error.png"),"--network-log","--network-log-file",str(net),"--user-data-dir",str(gd/"fresh-guest-profile"),"--no-response-followup","--wait-seconds","180","--timeout-ms","240000","--post-response-wait-seconds","3","--response-settle-seconds","3","--max-settle-wait-seconds","45","--chunks","3","--chunk-mode","rubric_then_evidence"]
-  for n in sorted(names): cmd += ["--image-file",str(root/"images"/n)]
-  rc=subprocess.run(cmd,check=False).returncode
+  with tempfile.TemporaryDirectory(prefix=f"creative_stone_duckai_{key}_") as profile_dir:
+   cmd=[sys.executable,a.runner,"--stage-name",f"creative_stone_{key}","--input-file",a.input_file,"--instructions-file",a.instructions_file,"--context-file",str(cp),"--output-file",str(out),"--metadata-output-file",str(mp),"--success-screenshot",str(gd/"response.png"),"--error-screenshot",str(gd/"error.png"),"--network-log","--network-log-file",str(net),"--user-data-dir",profile_dir,"--no-response-followup","--wait-seconds","180","--timeout-ms","240000","--post-response-wait-seconds","3","--response-settle-seconds","3","--max-settle-wait-seconds","45","--chunks","3","--chunk-mode","rubric_then_evidence"]
+   for n in sorted(names): cmd += ["--image-file",str(root/"images"/n)]
+   rc=subprocess.run(cmd,check=False).returncode
   if rc: raise SystemExit(f"{page} isolated Duck.ai conversation failed ({rc}); refusing aggregate.")
   if not out.is_file() or not mp.is_file(): raise SystemExit(f"{page}: response or metadata missing.")
   response=out.read_text(encoding="utf-8"); md=load(mp); attachments=md.get("image_attachments",[])

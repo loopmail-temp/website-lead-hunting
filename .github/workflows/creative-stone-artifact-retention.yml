@@ -1,0 +1,31 @@
+name: Expire Creative Stone assessment artifacts
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  expire-artifacts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete Creative Stone assessment artifacts older than one hour
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          cutoff=$(date -u -d '60 minutes ago' +%s)
+          gh api "repos/$REPOSITORY/actions/artifacts?per_page=100" --paginate --jq '.artifacts[] | select(.name | startswith("creative-stone-duckai-onehour-gap-analysis-")) | [.id, .created_at] | @tsv' |
+          while IFS=$'\t' read -r artifact_id created_at; do
+            [[ -n "$artifact_id" ]] || continue
+            created=$(date -u -d "$created_at" +%s)
+            if (( created <= cutoff )); then
+              gh api --method DELETE "repos/$REPOSITORY/actions/artifacts/$artifact_id"
+              echo "Deleted expired assessment artifact $artifact_id"
+            fi
+          done

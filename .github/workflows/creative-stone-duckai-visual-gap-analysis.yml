@@ -111,16 +111,25 @@ jobs:
             fi
           done
 
+      - name: Remove transient browser state and diagnostics before artifact upload
+        if: always()
+        shell: bash
+        run: |
+          find "$OUTPUT_DIR" -type d -name fresh-guest-profile -prune -exec rm -rf -- {} +
+          for transient_name in network.log runner.log response.png error.png; do
+            find "$OUTPUT_DIR" -type f -name "$transient_name" -delete
+          done
+
       - name: Upload DuckAI analysis and transport diagnostics
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: creative-stone-duckai-visual-gap-analysis-${{ github.run_id }}
+          name: creative-stone-duckai-onehour-gap-analysis-${{ github.run_id }}
           path: |
             artifacts/creative-stone-duckai-gap-analysis/
             audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 1
 
       - name: Report all replicate statuses
         if: always()
