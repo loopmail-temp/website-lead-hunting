@@ -1008,40 +1008,47 @@ def run_multicall_pipeline(packet: dict, analyze_batch: Callable[[dict], dict],
                 or diagnostics["missing_evidence_ids"] or diagnostics["unexpected_evidence_ids"]
                 or diagnostics["duplicate_cue_ids"])
     if mismatch:
-        recoverable = (repair_synthesis is not None
-                       and bool(diagnostics["missing_answer_ids"])
-                       and not diagnostics["unexpected_answer_ids"]
-                       and not diagnostics["unexpected_evidence_ids"]
-                       and not diagnostics["duplicate_cue_ids"]
-                       and set(diagnostics["missing_evidence_ids"]).issubset(
-                           set(diagnostics["missing_answer_ids"])))
+        recoverable = repair_synthesis is not None
         if recoverable:
-            missing_ids = diagnostics["missing_answer_ids"]
-            repaired = repair_synthesis(synthesis_input, missing_ids, raw_final)
+            missing_only = (bool(diagnostics["missing_answer_ids"])
+                            and not diagnostics["unexpected_answer_ids"]
+                            and not diagnostics["unexpected_evidence_ids"]
+                            and not diagnostics["duplicate_cue_ids"]
+                            and set(diagnostics["missing_evidence_ids"]).issubset(
+                                set(diagnostics["missing_answer_ids"])))
+            repair_ids = (diagnostics["missing_answer_ids"] if missing_only
+                          else list(expected_cue_ids))
+            repaired = repair_synthesis(synthesis_input, repair_ids, raw_final)
             if not isinstance(repaired, dict):
                 raise ValueError("Synthesis recovery must return a JSON object.")
             repaired_answers = repaired.get("cue_answers")
             repaired_evidence = repaired.get("cue_evidence")
             if (not isinstance(repaired_answers, dict) or not isinstance(repaired_evidence, dict)
-                    or set(repaired_answers) != set(missing_ids)
-                    or set(repaired_evidence) != set(missing_ids)
+                    or set(repaired_answers) != set(repair_ids)
+                    or set(repaired_evidence) != set(repair_ids)
                     or repaired.get("_duplicate_cue_ids")):
                 print(json.dumps({"event": "nim_synthesis_recovery_rejected",
-                                  "missing_cue_ids": missing_ids,
+                                  "repair_cue_ids": repair_ids,
                                   "returned_answer_ids": sorted(repaired_answers) if isinstance(repaired_answers, dict) else [],
                                   "returned_evidence_ids": sorted(repaired_evidence) if isinstance(repaired_evidence, dict) else []},
                                  ensure_ascii=False, sort_keys=True), flush=True)
-                raise ValueError("Synthesis recovery did not return exactly the requested missing cue IDs.")
+                raise ValueError("Synthesis recovery did not return exactly the requested cue inventory.")
             raw_final = dict(raw_final)
-            merged_answers = dict(raw_final.get("cue_answers", {}))
-            merged_evidence = dict(raw_final.get("cue_evidence", {}))
-            for cue_id in missing_ids:
-                merged_answers.setdefault(cue_id, repaired_answers[cue_id])
-                merged_evidence.setdefault(cue_id, repaired_evidence[cue_id])
-            raw_final["cue_answers"] = merged_answers
-            raw_final["cue_evidence"] = merged_evidence
+            if missing_only:
+                merged_answers = dict(raw_final.get("cue_answers", {}))
+                merged_evidence = dict(raw_final.get("cue_evidence", {}))
+                for cue_id in repair_ids:
+                    merged_answers.setdefault(cue_id, repaired_answers[cue_id])
+                    merged_evidence.setdefault(cue_id, repaired_evidence[cue_id])
+                raw_final["cue_answers"] = merged_answers
+                raw_final["cue_evidence"] = merged_evidence
+            else:
+                raw_final["cue_answers"] = repaired_answers
+                raw_final["cue_evidence"] = repaired_evidence
+                raw_final.pop("_duplicate_cue_ids", None)
             print(json.dumps({"event": "nim_synthesis_recovery_completed",
-                              "recovered_cue_ids": missing_ids,
+                              "repair_scope": "missing_only" if missing_only else "full_inventory",
+                              "repaired_cue_count": len(repair_ids),
                               "recovery_count": 1}, ensure_ascii=False, sort_keys=True), flush=True)
         else:
             print(json.dumps({"event": "nim_synthesis_recovery_not_attempted",

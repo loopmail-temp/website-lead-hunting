@@ -229,9 +229,14 @@ def _design_narrative_consistency(cue_answers, justification):
                 if (key.startswith(("legacy_", "dated_graphics_")) or key in dated_ids)
                 and str(value).strip().casefold() == "no"]
     text = str(justification or "").casefold()
+    # Match direct denials of dated cues. A broad "not ... dated" window
+    # falsely marked explanations such as "these modern signals do not negate
+    # the dated cues" as denying datedness.
     denies_dated = bool(re.search(
-        r"\b(no|not|without|absence of|lack of)\b[^.\n]{0,100}\b(dated|legacy|outdated|old-fashioned)\b"
-        r"|\b(no|not)\s+(dated|legacy|outdated)\s+(design\s+)?(cues|patterns|conventions)\b",
+        r"\bno\s+(?:concrete\s+)?(?:dated|legacy|outdated|old-fashioned)(?:[- ]design)?\s+(?:design\s+)?(?:cues|patterns|conventions)\b"
+        r"|\b(?:absence|lack)\s+of\s+(?:concrete\s+)?(?:dated|legacy|outdated|old-fashioned)(?:[- ]design)?\s+(?:design\s+)?(?:cues|patterns|conventions)\b"
+        r"|\bwithout\s+(?:any\s+)?(?:concrete\s+)?(?:dated|legacy|outdated|old-fashioned)(?:[- ]design)?\s+(?:design\s+)?(?:cues|patterns|conventions)\b"
+        r"|\b(?:dated|legacy|outdated|old-fashioned)\s+(?:design\s+)?(?:cues|patterns|conventions)\s+(?:are|is)\s+not\s+(?:established|supported|present|visible)\b",
         text))
     affirms_dated = bool(re.search(
         r"\b(dated composition|dated convention|dated presentation|legacy pattern|outdated design|old-fashioned|skeuomorphic|beveled|image-sliced|ornamental illustrated logo)\b",

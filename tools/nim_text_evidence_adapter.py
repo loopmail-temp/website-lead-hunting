@@ -1712,7 +1712,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                       "image_count": len(image_names), "multimodal": bool(image_names)}), flush=True)
     payload = None
     last_error = None
-    for attempt in range(6):
+    for attempt in range(8):
         try:
             with urlopen(req, timeout=180) as response:
                 payload = json.loads(response.read().decode("utf-8", errors="replace"))
@@ -1728,7 +1728,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
         except HTTPError as exc:
             retryable = exc.code in {429, 500, 502, 503, 504}
             retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
-            if retryable and attempt < 5:
+            if retryable and attempt < 7:
                 delay = min(int(retry_after), 60) if retry_after.isdigit() else min(8 * (2 ** attempt), 60)
                 print(json.dumps({"event": "nim_text_only_retry", "http_status": exc.code,
                                   "attempt": attempt + 1, "next_attempt": attempt + 2,
@@ -1746,7 +1746,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                 f"{diagnostic.get('provider_error_code', 'unknown')}."
             ) from None
         except (TimeoutError, URLError) as exc:
-            if attempt < 5:
+            if attempt < 7:
                 delay = min(8 * (2 ** attempt), 60)
                 print(json.dumps({"event": "nim_text_only_retry", "error": type(exc).__name__,
                                   "attempt": attempt + 1, "next_attempt": attempt + 2,
@@ -2486,41 +2486,49 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             record_usage(payload, "final_cue_synthesis")
             return parsed_final
 
-        def repair_synthesis(synthesis_input, missing_ids, original_result):
-            # One bounded recovery call: only missing cue definitions and findings
-            # are sent. Existing answers/evidence and unexpected IDs are never overwritten.
-            missing = set(missing_ids)
+        def repair_synthesis(synthesis_input, repair_ids, original_result):
+            # One bounded recovery call uses the same NIM model for missing-only
+            # repairs and full-inventory repair when duplicate/unexpected cue IDs
+            # make the original synthesis ambiguous.
+            repair_set = set(repair_ids)
             scoped = dict(synthesis_input)
-            scoped["expected_cue_ids"] = list(missing_ids)
+            scoped["expected_cue_ids"] = list(repair_ids)
             scoped["cue_property_classes"] = {
                 key: value for key, value in synthesis_input["cue_property_classes"].items()
-                if key in missing
+                if key in repair_set
             }
             scoped["batch_results"] = [
-                [index, [finding for finding in observations if finding[0] in missing]]
+                [index, [finding for finding in observations if finding[0] in repair_set]]
                 for index, observations in synthesis_input["batch_results"]
             ]
             scoped["finding_count"] = sum(len(row[1]) for row in scoped["batch_results"])
             scoped["scoped_recovery"] = True
+            if isinstance(original_result, dict):
+                scoped["original_synthesis"] = {
+                    "cue_answers": original_result.get("cue_answers") or {},
+                    "cue_evidence": original_result.get("cue_evidence") or {},
+                    "duplicate_cue_ids": original_result.get("_duplicate_cue_ids") or [],
+                }
             prompt = (
-                "BOUNDED SYNTHESIS RECOVERY: answer only the following missing production cue IDs. "
-                "Return exactly one cue_answers and cue_evidence entry for each requested ID and no others. "
-                "Use only the grounded findings below. If relevant evidence is absent or insufficient, "
-                "return not_visible with an explicit limitation; do not invent evidence, source paths, or facts. "
-                "Do not revise or repeat any already supplied cue answer.\n"
+                "BOUNDED SYNTHESIS INVENTORY REPAIR: produce one canonical answer for each requested "
+                "production cue ID and no other IDs. The original synthesis may contain duplicate or "
+                "unrecognized IDs. Use its answer/evidence only when supported by the grounded findings; "
+                "resolve conflicts from those findings, not from ordering or majority vote. If relevant "
+                "evidence is absent or insufficient, return not_visible with an explicit limitation. Do not "
+                "invent evidence, source paths, or facts. Return exactly cue_answers and cue_evidence maps.\n"
                 + _cue_prompt(
                     evidence_text=json.dumps(scoped, ensure_ascii=False, separators=(",", ":")),
-                    cue_ids=list(missing_ids),
+                    cue_ids=list(repair_ids),
                 )
             )
             prompt_tokens = count_chat_template_tokens(tokenizer, build_text_only_messages(prompt))
             if prompt_tokens + 8192 > max_request_tokens:
-                raise ValueError("Bounded synthesis recovery exceeded the exact request token budget.")
+                raise ValueError("Bounded synthesis repair exceeded the exact request token budget.")
             payload, response_text = _post_text(
-                api_key, prompt, 8192, request_kind="final_cue_synthesis"
+                api_key, prompt, 8192, request_kind="final_cue_synthesis_recovery"
             )
             recovery_duplicate_ids = []
-            recovery_id_set = set(missing_ids)
+            recovery_id_set = repair_set
             def preserve_recovery_duplicate_keys(pairs):
                 parsed_object = {}
                 for key, value in pairs:
@@ -3083,7 +3091,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                       "image_count": len(image_names), "multimodal": bool(image_names)}), flush=True)
     payload = None
     last_error = None
-    for attempt in range(6):
+    for attempt in range(8):
         try:
             with urlopen(req, timeout=180) as response:
                 payload = json.loads(response.read().decode("utf-8", errors="replace"))
@@ -3099,7 +3107,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
         except HTTPError as exc:
             retryable = exc.code in {429, 500, 502, 503, 504}
             retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
-            if retryable and attempt < 5:
+            if retryable and attempt < 7:
                 delay = min(int(retry_after), 60) if retry_after.isdigit() else min(8 * (2 ** attempt), 60)
                 print(json.dumps({"event": "nim_text_only_retry", "http_status": exc.code,
                                   "attempt": attempt + 1, "next_attempt": attempt + 2,
@@ -3117,7 +3125,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                 f"{diagnostic.get('provider_error_code', 'unknown')}."
             ) from None
         except (TimeoutError, URLError) as exc:
-            if attempt < 5:
+            if attempt < 7:
                 delay = min(8 * (2 ** attempt), 60)
                 print(json.dumps({"event": "nim_text_only_retry", "error": type(exc).__name__,
                                   "attempt": attempt + 1, "next_attempt": attempt + 2,

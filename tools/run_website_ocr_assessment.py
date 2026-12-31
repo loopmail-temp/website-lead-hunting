@@ -15,7 +15,10 @@ from design_rationale_consistency import (
     guard_unmeasured_mobile_scaling_claims,
 )
 import nim_hero_imagery_evidence as hero_imagery_evidence
-from evidence_aware_scoring import apply_evidence_gates, score_replicate, _modern_design_evidence
+from evidence_aware_scoring import (
+    apply_evidence_gates, score_replicate, _modern_design_evidence,
+    _hero_clean_evidence_validation,
+)
 from replicate_quality_gate import REQUIRED_FACTORS, build_replicate_quality_gate, aggregate_factor_replicates, finalize_replicate_quality_gate
 from phase1_capture_diagnostics import build_phase1_replicate_artifact
 TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
@@ -523,7 +526,7 @@ def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
         raise RuntimeError("Text-only transport invariant violated.")
     headers={"Authorization":"Bearer "+api_key,"Content-Type":"application/json","Accept":"application/json"}
     last_error=None
-    for attempt in range(6):
+    for attempt in range(8):
         entry={"request_number":len(REQUEST_LOG)+1,"attempt":attempt+1,"request_bytes":len(wire),
                "image_payloads_sent":False,"content_type":"plain_text_string","started_at":now()}
         req=Request("https://integrate.api.nvidia.com/v1/chat/completions",data=wire,headers=headers,method="POST")
@@ -545,7 +548,7 @@ def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
             return payload,content
         except HTTPError as exc:
             retryable=exc.code in {429,500,502,503,504}
-            entry.update({"status":"retrying" if retryable and attempt<5 else "failed",
+            entry.update({"status":"retrying" if retryable and attempt<7 else "failed",
                           "http_status":exc.code,"error":"HTTPError"})
             REQUEST_LOG.append(entry)
             last_error=RuntimeError("NVIDIA NIM text-only request returned HTTP "+str(exc.code)+"; response body suppressed.")
@@ -558,7 +561,7 @@ def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
                 "image_payloads_sent":False}),flush=True)
             time.sleep(delay)
         except (URLError,TimeoutError) as exc:
-            entry.update({"status":"retrying" if attempt<5 else "failed","error":type(exc).__name__})
+            entry.update({"status":"retrying" if attempt<7 else "failed","error":type(exc).__name__})
             REQUEST_LOG.append(entry)
             last_error=RuntimeError("NVIDIA NIM text-only request failed ("+type(exc).__name__+").")
             if attempt==5: raise last_error from None
@@ -1720,10 +1723,20 @@ def main():
         hero_semantic_decision=str(cue_answers.get("hero_business_relevance_mismatch","")).strip().lower() in {"yes","no"}
         hero_factor_assessable=(hero_text_packet.get("status")=="no_hero_media_detected" or
                                 (hero_text_packet.get("status")=="captioned" and hero_semantic_decision))
+        hero_clean_validation=_hero_clean_evidence_validation(derived_signals,cue_answers,cue_evidence)
+        hero_cue_ids=("hero_composition_fragmented","hero_embedded_text_dominant",
+                      "hero_promo_overlay","dated_nav_buttons","image_text_obstruction")
+        hero_cues_unresolved=any(
+            str(cue_answers.get(cue_id) or "").strip().casefold()!="no"
+            for cue_id in hero_cue_ids)
         focus_groups=[]
         if not design_assessable:
             focus_groups.extend(design_group_names)
-        if not hero_factor_assessable:
+        # A resolved semantic relevance answer alone does not make the hero
+        # factor complete. Ask the focused text-only pass to resolve any
+        # remaining observable hero cue before the scoring gate runs.
+        if (not hero_factor_assessable or hero_cues_unresolved
+                or hero_clean_validation.get("status")!="passed"):
             focus_groups.append("hero_imagery")
         if focus_groups:
             focus_questions={}
@@ -1732,6 +1745,17 @@ def main():
                 rows=review.CUE_QUESTIONS.get(group_name,[])
                 focus_questions[group_name]=[{"cue_id":cue_id,"question":question} for cue_id,question in rows]
                 focus_ids.extend(cue_id for cue_id,_ in rows)
+            if any(group_name in design_group_names for group_name in focus_groups):
+                # These two calibrated dated-graphics cues are part of the
+                # design evidence gate even when the current base parity set
+                # omits them. Ask them explicitly in the focused repair pass.
+                focus_questions["design_freshness_hash_reviewed_graphics"]=[
+                    {"cue_id":"dated_graphics_desktop","question":
+                     "Does the desktop brand/logo crop show an ornamental illustrated logo? YES when the supplied exact-crop hash-matched local review describes that pattern. Cite Area: desktop brand/logo and Measurement: the exact crop dimensions. This is a dated_graphics cue by itself; do not invent starbursts, bevels, or other unobserved details."},
+                    {"cue_id":"dated_graphics_mobile","question":
+                     "Does the mobile brand/logo crop show an ornamental illustrated logo? YES only when the supplied mobile crop evidence directly establishes it. Cite Area: mobile brand/logo and Measurement: exact supplied dimensions. Do not infer mobile evidence from a desktop crop."},
+                ]
+                focus_ids.extend(("dated_graphics_desktop","dated_graphics_mobile"))
             focus_ids=list(dict.fromkeys(focus_ids))
             bridge=adapter.resolve_evidence_references(adapter.CURRENT_PACKET).get("factor_evidence_bridge") or {}
             focused_bridge={"schema_version":bridge.get("schema_version")}
@@ -1762,6 +1786,16 @@ def main():
                 "Ordinary coherence, counts, ratios, palettes, consistent styles, or responsive geometry alone are neutral measurements and do not satisfy the modern-pattern gate. If no listed pattern is directly supported by supplied measurements, answer not_visible; never invent a pattern. "
                 "For hero relevance, quote the exact local caption and connect it to the named business/service context; "
                 "do not use filenames or alt text. For hero composition, cite both panel captions when available. "
+                "For hero_embedded_text_dominant, use the OCR text, per-word confidence, and measured word-box coverage. "
+                "If OCR contains readable, high-confidence words, evaluate whether the text is substantial and demonstrably "
+                "obscures the photographic subject; do not mark it not_visible solely because unrelated OCR fragments are noisy. "
+                "If the relevant OCR is genuinely unreadable or insufficient to judge obstruction, use not_visible. "
+                "For design_freshness, an exact-crop hash-matched local visual review describing an ornamental illustrated logo "
+                "is direct evidence for the dated_graphics cue in that named brand/logo area; do not require unrelated dated "
+                "pattern families before answering that specific cue. Keep the overall factor verdict consistent with its cue answers. "
+                "When design-freshness cues are included, also provide a short replacement design_freshness_justification "
+                "that agrees with the final structured cue answers. Do not retain a blanket statement that no dated cues exist "
+                "if a dated cue is answered YES. "
                 "A related home/pool/landscaping/stone/patio scene is not automatically a mismatch for a hardscape contractor. "
                 "Do not claim to see screenshot pixels; only use the local captions, OCR, DOM, geometry, and measured CSS evidence.\n\n"
                 "Factor-scoped evidence only (the full twelve-view packet was already analyzed in bounded batches):\n"
@@ -1770,7 +1804,8 @@ def main():
                 + "\n\nCue definitions to answer:\n" + json.dumps(focus_questions,ensure_ascii=False,separators=(",",":"))
                 + "\n\nReturn JSON only with exactly these top-level fields: "
                 + '{"cue_answers":{"cue_id":"yes|no|not_visible"},'
-                + '"cue_evidence":{"cue_id":"specific evidence note"}}. '
+                + '"cue_evidence":{"cue_id":"specific evidence note"},'
+                + '"design_freshness_justification":"short evidence-aligned rationale"}. '
                 + "Return every listed cue exactly once. Do not return a score."
             )
             focused_result={"status":"failed","groups":focus_groups,"merged_cue_ids":[]}
@@ -1778,6 +1813,8 @@ def main():
             focused_payload=None
             focused_answers={}
             focused_evidence={}
+            focused_design_justification=""
+            design_focus_requested=any(name in focus_groups for name in design_group_names)
             # Model-format failures are not transport failures: _post_text already
             # retries HTTP/network errors. Retry malformed or incomplete JSON here,
             # using the same bounded text-only request and the same captured token.
@@ -1791,6 +1828,9 @@ def main():
                         lambda obj:isinstance(obj.get("cue_answers"),dict) and isinstance(obj.get("cue_evidence"),dict))
                     attempt_answers=focused_parsed.get("cue_answers") or {}
                     attempt_evidence=focused_parsed.get("cue_evidence") or {}
+                    attempt_justification=str(focused_parsed.get("design_freshness_justification") or "").strip()
+                    if design_focus_requested and not attempt_justification:
+                        raise ValueError("Focused design clarification omitted design_freshness_justification.")
                     valid_ids=[cue_id for cue_id in focus_ids
                         if str(attempt_answers.get(cue_id) or "").strip().casefold().replace(" ","_")
                             in {"yes","no","not_visible"}
@@ -1798,9 +1838,11 @@ def main():
                     if len(valid_ids)>len(focused_answers):
                         focused_answers={cue_id:attempt_answers[cue_id] for cue_id in valid_ids}
                         focused_evidence={cue_id:attempt_evidence[cue_id] for cue_id in valid_ids}
+                        focused_design_justification=attempt_justification
                     if len(valid_ids)==len(focus_ids):
                         focused_answers={cue_id:attempt_answers[cue_id] for cue_id in focus_ids}
                         focused_evidence={cue_id:attempt_evidence[cue_id] for cue_id in focus_ids}
+                        focused_design_justification=attempt_justification
                         break
                     raise ValueError("Focused NIM response omitted valid cue answers/evidence for: "+
                         ", ".join(cue_id for cue_id in focus_ids if cue_id not in valid_ids[:]))
@@ -1813,6 +1855,8 @@ def main():
                         "returned_model":None,"image_payloads_sent":False,
                         "content_type":"plain_text_string","error":error})
             if focused_payload is not None and focused_answers:
+                if design_focus_requested and focused_design_justification:
+                    response["design_freshness_justification"]=focused_design_justification[:1800]
                 merged=[]
                 for cue_id in focus_ids:
                     if cue_id not in focused_answers:
@@ -1925,7 +1969,26 @@ def main():
     diagnostics_dir.mkdir(parents=True,exist_ok=True)
     for replicate in range(1,args.replicates+1):
         current_replicate=replicate
-        response=review.request_nim(nim_api_key,None,None)
+        replicate_pipeline_error=None
+        try:
+            response=review.request_nim(nim_api_key,None,None)
+        except Exception as exc:
+            # A malformed final synthesis must withhold scoring, but it should
+            # not erase the capture, prior replicates, or diagnostic report.
+            # Keep the validation failure separate from successful/failed HTTP
+            # requests because the individual NIM calls may all have succeeded.
+            replicate_pipeline_error=(type(exc).__name__+": "+str(exc))[:800]
+            response={"model":None,"answers":{},"cue_answers":{},"cue_evidence":{},
+                      "usage":{},"image_payloads_sent_to_nim":False}
+            REQUEST_LOG.append({
+                "request_number":"R"+str(replicate)+"-pipeline-validation",
+                "request_kind":"replicate_pipeline_validation",
+                "status":"validation_failed","replicate":replicate,
+                "error":replicate_pipeline_error,"image_payloads_sent":False,
+            })
+            print(json.dumps({"event":"replicate_pipeline_validation_failed",
+                "replicate":replicate,"error_type":type(exc).__name__,
+                "error":replicate_pipeline_error,"score_withheld":True}),flush=True)
         multicall_audit=response.get("multicall_audit") or {}
         if multicall_audit:
             # Keep the partition/token/reconstruction audit once per replicate.
@@ -1948,7 +2011,7 @@ def main():
                     "evidence_delivery_audit":response.get("evidence_delivery_audit"),
                     "multicall_audit_ref":replicate if multicall_audit else None,
                 })
-        else:
+        elif not replicate_pipeline_error:
             REQUEST_LOG.append({"request_number":replicate,"status":"success","returned_model":response.get("model"),
                 "image_payloads_sent":False,"content_type":"plain_text_string",
                 "usage":response.get("usage") or {},"replicate":replicate,
@@ -1994,6 +2057,8 @@ def main():
                     design_reconciliation[key] = cleaned
                     removed_justification_claims += removed
         item={
+            "replicate_status":"synthesis_validation_failed" if replicate_pipeline_error else "completed",
+            "pipeline_validation_error":replicate_pipeline_error,
             "replicate":replicate,"model":response.get("model"),"usage":response.get("usage") or {},
             "cue_answers":response.get("cue_answers") or {},"cue_evidence":cue_evidence,
             "design_freshness_justification":design_justification,
@@ -2047,12 +2112,25 @@ def main():
         adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
         retry_number=len(replicates)+1
         current_replicate=retry_number
-        response=review.request_nim(nim_api_key,None,None)
-        REQUEST_LOG.append({"request_number":len(REQUEST_LOG)+1,"status":"success",
-            "returned_model":response.get("model"),"image_payloads_sent":False,
-            "content_type":"plain_text_string","usage":response.get("usage") or {},
-            "replicate":retry_number,"retry_focus_factors":retry_focus_factors,
-            "evidence_delivery_audit":response.get("evidence_delivery_audit")})
+        retry_pipeline_error=None
+        try:
+            response=review.request_nim(nim_api_key,None,None)
+            REQUEST_LOG.append({"request_number":len(REQUEST_LOG)+1,"status":"success",
+                "returned_model":response.get("model"),"image_payloads_sent":False,
+                "content_type":"plain_text_string","usage":response.get("usage") or {},
+                "replicate":retry_number,"retry_focus_factors":retry_focus_factors,
+                "evidence_delivery_audit":response.get("evidence_delivery_audit")})
+        except Exception as exc:
+            retry_pipeline_error=(type(exc).__name__+": "+str(exc))[:800]
+            response={"model":None,"answers":{},"cue_answers":{},"cue_evidence":{},"usage":{},
+                      "image_payloads_sent_to_nim":False}
+            REQUEST_LOG.append({"request_number":"R"+str(retry_number)+"-pipeline-validation",
+                "request_kind":"replicate_pipeline_validation","status":"validation_failed",
+                "replicate":retry_number,"retry_focus_factors":retry_focus_factors,
+                "error":retry_pipeline_error,"image_payloads_sent":False})
+            print(json.dumps({"event":"replicate_pipeline_validation_failed",
+                "replicate":retry_number,"error_type":type(exc).__name__,
+                "error":retry_pipeline_error,"score_withheld":True}),flush=True)
         factor_assessments={}
         for factor,answer in (response.get("answers") or {}).items():
             choice=answer.get("choice")
@@ -2072,6 +2150,8 @@ def main():
             "functional_evidence":interaction_outcome_classification,
             "evidence_mode":"ocr_dom_cv_text_only"}
         retry_item={
+            "replicate_status":"synthesis_validation_failed" if retry_pipeline_error else "completed",
+            "pipeline_validation_error":retry_pipeline_error,
             "replicate":retry_number,"replicate_type":"conditional_quality_retry",
             "retry_focus_factors":retry_focus_factors,"model":response.get("model"),
             "usage":response.get("usage") or {},"cue_answers":response.get("cue_answers") or {},
@@ -2118,16 +2198,18 @@ def main():
     quality_gate=finalize_replicate_quality_gate(quality_gate,aggregate_record)
     uncertain_factors=sorted({name for name,value in aggregate_record["factors"].items()
                               if value.get("state")=="uncertain"})
+    identity_checked_replicates=[item for item in replicates
+                                 if item.get("replicate_status")!="synthesis_validation_failed"]
     returned_models=sorted(
-        {str(item.get("model")) for item in replicates if item.get("model")}
+        {str(item.get("model")) for item in identity_checked_replicates if item.get("model")}
         | {str(item.get("returned_model")) for item in REQUEST_LOG if item.get("returned_model")}
     )
     bridge_delivery_verified=(
         all(item.get("image_bytes_sent") is False for item in NIM_EVIDENCE_DELIVERY_AUDIT)
         and all((item.get("evidence_delivery_audit") or {}).get("bridge_partition_coverage_verified") is True
-                for item in replicates)
+                for item in identity_checked_replicates)
     )
-    identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in replicates) and bridge_delivery_verified
+    identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in identity_checked_replicates) and bridge_delivery_verified
     # Use the pinned fixed-factors-v25 scoring contract. OCR/DOM evidence
     # gates decide whether a replicate is eligible; this adapter owns no weights.
     v25_audit = dict(audit or {})
@@ -2211,7 +2293,10 @@ def main():
             "provider_prompt_inclusion":False,"score_aggregation_inclusion":False,
         },
         "factor_evidence_bridge_delivery_verified":bridge_delivery_verified,
-        "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,"replicates_completed":len(replicates),
+        "rubric":"ocr_text_rubric_v1","replicates_required":args.replicates,
+        "replicates_attempted":args.replicates,
+        "replicates_completed":sum(1 for item in replicates if item.get("replicate_status")!="synthesis_validation_failed"),
+        "replicate_pipeline_validation_failures":sum(1 for item in replicates if item.get("replicate_status")=="synthesis_validation_failed"),
         "baseline_replicates":args.replicates,"conditional_retry_replicates":len(replicates)-args.replicates,
         "selected_baseline_replicate_ids":quality_gate.get("selected_baseline_replicate_ids",[]),
         "replaced_incomplete_replicate_ids":quality_gate.get("replaced_incomplete_replicate_ids",[]),
@@ -2308,12 +2393,16 @@ def main():
         lines.append(f"| {name} | {item.get('state')} | {item.get('severity')} | {str(item.get('evidence') or '').replace('|','/')} |")
     (args.output.parent/"summary.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
     print(json.dumps({"status":report["assessment_status"],"score":mean_score,"verdict":qualification_verdict,"score_verdict":score_verdict,
-        "replicates_completed":len(replicates),"replicate_scores":replicate_scores,
+        "replicates_completed":sum(1 for item in replicates if item.get("replicate_status")!="synthesis_validation_failed"),
+        "replicate_scores":replicate_scores,
         "uncertain_factors":uncertain_factors,"evidence_mode":"ocr_dom_cv_text_only",
         "image_payloads_sent_to_nim":False,"text_only_request_count":len(REQUEST_LOG),
         "successful_text_only_request_count":successful_nim_request_count,
         "failed_text_only_request_count":failed_nim_request_count},indent=2),flush=True)
-    if not identity_ok:
+    pipeline_only_failure=(not identity_checked_replicates and bool(replicates)
+                           and any(item.get("replicate_status")=="synthesis_validation_failed"
+                                   for item in replicates))
+    if not identity_ok and not pipeline_only_failure:
         raise RuntimeError("NIM model identity, text-only privacy, or per-replicate factor evidence bridge delivery verification failed.")
 if __name__=="__main__": raise SystemExit(main())
 

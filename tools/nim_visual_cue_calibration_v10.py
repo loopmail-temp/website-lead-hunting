@@ -33,8 +33,10 @@ def freshness_severity(cue_answers: dict) -> tuple[str, str, str]:
     desktop_ids = [key for key, _ in CUE_QUESTIONS["design_freshness_desktop"]]
     mobile_ids = [key for key, _ in CUE_QUESTIONS["design_freshness_mobile"]]
     # The multi-area field corroborates location, but is not itself a dated-pattern cue.
-    desktop_count = count_yes(cue_answers, [key for key in desktop_ids if key != "multiple_areas_dated_desktop"])
-    mobile_count = count_yes(cue_answers, [key for key in mobile_ids if key != "multiple_areas_dated_mobile"])
+    desktop_count = count_yes(cue_answers, [key for key in desktop_ids
+        if key != "multiple_areas_dated_desktop"] + ["dated_graphics_desktop"])
+    mobile_count = count_yes(cue_answers, [key for key in mobile_ids
+        if key != "multiple_areas_dated_mobile"] + ["dated_graphics_mobile"])
     desktop_multi = cue_answers.get("multiple_areas_dated_desktop") == "yes"
     mobile_multi = cue_answers.get("multiple_areas_dated_mobile") == "yes"
 
