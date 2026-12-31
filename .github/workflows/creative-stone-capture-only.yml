@@ -115,4 +115,4 @@ jobs:
             echo "- Fresh PNGs and SHA-256 manifest are uploaded as a workflow artifact."
           } >> "$GITHUB_STEP_SUMMARY"
 
-# Re-run capture-only after compact-only evidence preflight validation; never invokes NIM.
+# Manual capture rerun requested on 2026-12-31; this workflow never invokes visual providers.
