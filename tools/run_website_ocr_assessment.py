@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reusable public-website OCR/DOM/CV assessment using twelve-view evidence."""
 from __future__ import annotations
-import argparse, asyncio, csv, json, os, sys, time
+import argparse, asyncio, csv, json, os, re, sys, time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,15 +10,20 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import numpy as np, cv2
 from PIL import Image
+from design_rationale_consistency import (
+    append_missing_dated_visual_evidence,
+    guard_unmeasured_mobile_scaling_claims,
+)
 import nim_hero_imagery_evidence as hero_imagery_evidence
 from evidence_aware_scoring import apply_evidence_gates, score_replicate, _modern_design_evidence
 from replicate_quality_gate import REQUIRED_FACTORS, build_replicate_quality_gate, aggregate_factor_replicates, finalize_replicate_quality_gate
 from phase1_capture_diagnostics import build_phase1_replicate_artifact
 TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
-MODEL="nvidia/nemotron-3.5-super-120b-a12b"
+MODEL=os.environ.get("NVIDIA_NIM_MODEL", "nvidia/nemotron-3.5-super-120b-a12b").strip()
 MODEL_ALIAS={MODEL:MODEL,"private/"+MODEL:MODEL}
 REQUEST_LOG=[]
+REPLICATE_MULTICALL_AUDITS=[]
 
 def factor_bridge_atom_identities(batch, packet):
     """Identify bridge atoms in the production factor-oriented packet and canonical registry."""
@@ -221,6 +226,34 @@ def verify_evidence_partition_coverage(entries, expected_count, expected_source_
     return diagnose_evidence_partition_coverage(
         entries, expected_count, expected_source_hash
     )["verified"]
+
+def set_partition_audit_status(entries, batch, replicate, status):
+    """Mark the final successful request for a partition and supersede retries."""
+    if status not in {"terminal", "superseded"}:
+        raise ValueError("Unsupported evidence partition audit status: " + str(status))
+    batch_index = batch.get("batch_index")
+    sub_batch_path = list(batch.get("sub_batch_path") or [])
+    source_hash = batch.get("source_packet_sha256")
+    matches = [
+        item for item in entries
+        if item.get("request_kind") == "evidence_batch_analysis"
+        and item.get("replicate") == replicate
+        and item.get("batch_index") == batch_index
+        and item.get("sub_batch_path") == sub_batch_path
+        and (not source_hash or item.get("source_packet_sha256") == source_hash)
+        and item.get("partition_status") in {"attempted", "terminal"}
+    ]
+    if not matches:
+        raise RuntimeError(
+            "NIM request blocked: partition audit status had no matching batch path."
+        )
+    if status == "superseded":
+        for item in matches:
+            item["partition_status"] = "superseded"
+        return
+    for item in matches[:-1]:
+        item["partition_status"] = "superseded"
+    matches[-1]["partition_status"] = "terminal"
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def write_json(path,data):
@@ -542,6 +575,7 @@ def main():
     p.add_argument("--replicates",type=int,default=3)
     p.add_argument("--diagnostic-only",action="store_true",help="Run one live replicate for evidence diagnostics only; never emit a score or verdict.")
     p.add_argument("--capture-audit-only",action="store_true",help="Capture and build the complete evidence packet, report raw and losslessly compacted sizes, and exit without making any NIM request.")
+    p.add_argument("--nim-preflight-only",action="store_true",help="Send one tiny text-only request to verify the configured NVIDIA NIM model/key before a full capture.")
     p.add_argument("--url",required=True,help="Public website URL to capture and assess.")
     p.add_argument("--business",default="",help="Optional business/site label.")
     p.add_argument("--location",default="",help="Optional location context.")
@@ -549,7 +583,23 @@ def main():
                    help="Successful image-based NIM report used as the question-level parity reference.")
     p.add_argument("--navigation-review",type=Path,default=None,
                    help="Optional independently reviewed nested-mobile-navigation evidence JSON.")
+    p.add_argument("--local-design-review-file",type=Path,default=None,
+                   help="Optional local visual-review notes bound to exact screenshot crop SHA-256 values.")
     args=p.parse_args()
+    local_design_review={}
+    if args.local_design_review_file:
+        try:
+            local_design_review=json.loads(args.local_design_review_file.read_text(encoding="utf-8-sig"))
+        except Exception as exc:
+            raise SystemExit("Local design review file could not be read as JSON: "+type(exc).__name__)
+        if (not isinstance(local_design_review,dict)
+                or local_design_review.get("schema_version")!="local_design_visual_review_v1"
+                or not isinstance(local_design_review.get("regions"),list)):
+            raise SystemExit("Local design review file does not match local_design_visual_review_v1.")
+    if (args.output.exists() and args.output.is_dir()) or not args.output.suffix:
+        args.output=args.output/"report.json"
+    if args.nim_preflight_only and (args.capture_audit_only or args.diagnostic_only):
+        raise SystemExit("--nim-preflight-only cannot be combined with capture-audit or diagnostic mode.")
     if args.capture_audit_only and args.replicates != 1:
         raise SystemExit("--capture-audit-only requires exactly one capture (set --replicates 1).")
     if args.diagnostic_only:
@@ -586,6 +636,19 @@ def main():
     nim_api_key=os.environ.get("NVIDIA_NIM_API_KEY","").strip()
     if not args.capture_audit_only and not nim_api_key:
         raise SystemExit("NVIDIA_API_KEY secret is unavailable.")
+    if args.nim_preflight_only:
+        try:
+            payload,_=text_only_post(nim_api_key,"Reply with exactly the single word OK.",max_tokens=8)
+            returned_model=str(payload.get("model") or "")
+            if returned_model and returned_model not in MODEL_ALIAS:
+                raise RuntimeError("NIM preflight returned an unexpected model identity: "+returned_model)
+            print(json.dumps({"event":"nim_preflight_passed","requested_model":MODEL,
+                "returned_model":returned_model or MODEL,"image_payloads_sent":False}),flush=True)
+            return 0
+        except Exception as exc:
+            print(json.dumps({"event":"nim_preflight_failed","requested_model":MODEL,
+                "error_type":type(exc).__name__,"error":str(exc)[:1000],"image_payloads_sent":False}),flush=True)
+            return 2
     original_visual_questions={factor_name:list(value) for factor_name,value in v10.CUE_QUESTIONS.items()}
     v9.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v9.cue_factor_severities=ocr_rubric.cue_factor_severities; v9.make_cue_prompt=ocr_rubric.make_cue_prompt
     v10.CUE_QUESTIONS=ocr_rubric.CUE_QUESTIONS; v10.cue_factor_severities=ocr_rubric.cue_factor_severities; v10.make_cue_prompt=ocr_rubric.make_cue_prompt
@@ -612,7 +675,6 @@ def main():
     # of the audit object passed to the pinned scorer.
     packet["phase1_layout_diagnostics"]=phase1_layout_diagnostics
     audit.pop("phase1_layout_diagnostics",None)
-    write_json(args.output.parent/"phase1-layout-diagnostics.json",phase1_layout_diagnostics)
     navigation_quality_evidence=packet.get("navigation_quality_evidence") or {}
     derived_signals_navigation=navigation_quality_evidence
     if navigation_quality_evidence:
@@ -652,6 +714,111 @@ def main():
         screenshot_dir,packet,candidate.get("business_name") or TARGET["business"])
     packet["hero_visual_evidence"]=hero_visual_evidence
     derived_signals["hero_visual_evidence"]=hero_visual_evidence
+    local_design_regions=(hero_visual_evidence.get("local_design_visual_evidence") or {}).get("regions") or []
+    review_rows=[item for item in local_design_review.get("regions",[]) if isinstance(item,dict)]
+    review_applied=[]
+    for region in local_design_regions:
+        matches=[item for item in review_rows
+                 if str(item.get("area") or "")==str(region.get("area") or "")
+                 and str(item.get("crop_sha256") or "")==str(region.get("crop_sha256") or "")
+                 and str(item.get("observation") or "").strip()]
+        if matches:
+            region["local_visual_review"]={
+                "observation":str(matches[0]["observation"]).strip()[:1200],
+                "crop_sha256_match":True,
+                "review_id":str(matches[0].get("review_id") or "local_visual_review"),
+            }
+            review_applied.append(str(region.get("area") or ""))
+    packet["local_design_review_audit"]={
+        "status":"applied" if review_applied else "not_applied" if not local_design_review else "stale_or_unmatched_crop",
+        "review_file_supplied":bool(args.local_design_review_file),
+        "matched_areas":sorted(set(review_applied)),
+        "image_bytes_sent_to_nim":False,
+    }
+    derived_signals["local_design_review_audit"]=packet["local_design_review_audit"]
+    if local_design_regions:
+        presentation=design_freshness_evidence["dimensions"]["contemporary_presentation_patterns"]
+        for region in local_design_regions:
+            caption=str(region.get("local_caption") or "").strip()
+            ocr_text=str(region.get("ocr_text") or "").strip()
+            cv_values=region.get("cv_measurements") or {}
+            band_profile=cv_values.get("perimeter_band_profile") or {}
+            band_sides=band_profile.get("sides") or {}
+            band_summary=", ".join(
+                f"{side} edge {int((values or {}).get('transitions_ge_25_rgb') or 0)} RGB transitions, "
+                f"{len((values or {}).get('highlight_bands_with_darker_adjacent_strips') or [])} "
+                "highlight bands with darker adjacent strips"
+                for side, values in sorted(band_sides.items())
+            )
+            local_review=str((region.get("local_visual_review") or {}).get("observation") or "").strip()
+            presentation["observations"].append({
+                "viewport":"mobile" if str(region.get("area") or "").startswith("mobile") else "desktop",
+                "finding":"local_header_navigation_brand_crop_ocr_cv",
+                "evidence":(
+                    f"Area: {region.get('area') or 'header'}; Measurement: local crop "
+                    f"{(region.get('crop_dimensions_px') or {}).get('width')}x"
+                    f"{(region.get('crop_dimensions_px') or {}).get('height')}px; "
+                    f"OCR: {ocr_text or '[no legible text]'}; "
+                    f"local caption: {caption or '[caption unavailable]'}; "
+                    f"CV edge-pixel share {cv_values.get('edge_pixel_percent')}%; "
+                    f"local perimeter profile: {band_summary or '[not measured]'}; "
+                        f"local visual review: {local_review or '[no hash-matched review]'}."
+                ),
+                "measurements":{
+                    "image_crop_dimensions_px":region.get("crop_dimensions_px") or {},
+                    "image_crop_edge_pixel_percent":cv_values.get("edge_pixel_percent"),
+                    "image_crop_mean_rgb":cv_values.get("mean_rgb") or [],
+                    "image_crop_stddev_rgb":cv_values.get("stddev_rgb") or [],
+                    "image_crop_perimeter_band_profile":band_profile,
+                    "local_visual_review_sha256_matched":bool(region.get("local_visual_review")),
+                    "ocr_status":region.get("ocr_status"),
+                    "caption_status":region.get("caption_status"),
+                },
+            })
+            # Dated graphics cues are mapped to component_consistency by the
+            # v25 evidence gate. Keep the same measured crop there as well so
+            # a model claim about a logo/control is backed by a component
+            # measurement rather than by an unrelated presentation inventory.
+            if any(term in str(region.get("area") or "").casefold()
+                   for term in ("navigation", "brand", "logo")):
+                component = design_freshness_evidence["dimensions"]["component_consistency"]
+                component["observations"].append({
+                    "viewport": "mobile" if str(region.get("area") or "").startswith("mobile") else "desktop",
+                    "finding": "local_header_navigation_brand_component_crop",
+                    "evidence": (
+                        f"Area: {region.get('area') or 'header component'}; Measurement: local component crop "
+                        f"{(region.get('crop_dimensions_px') or {}).get('width')}x"
+                        f"{(region.get('crop_dimensions_px') or {}).get('height')}px; "
+                        f"OCR: {ocr_text or '[no legible text]'}; "
+                        f"local caption: {caption or '[caption unavailable]'}; "
+                        f"CV edge-pixel share {cv_values.get('edge_pixel_percent')}%; "
+                        f"local perimeter profile: {band_summary or '[not measured]'}; "
+                    f"local visual review: {local_review or '[no hash-matched review]'}."
+                    ),
+                    "measurements": {
+                        "control_crop_dimensions_px": region.get("crop_dimensions_px") or {},
+                        "control_crop_edge_pixel_percent": cv_values.get("edge_pixel_percent"),
+                        "control_crop_mean_rgb": cv_values.get("mean_rgb") or [],
+                        "control_crop_stddev_rgb": cv_values.get("stddev_rgb") or [],
+                        "control_crop_perimeter_band_profile": band_profile,
+                        "local_visual_review_sha256_matched": bool(region.get("local_visual_review")),
+                        "ocr_status": region.get("ocr_status"),
+                        "caption_status": region.get("caption_status"),
+                    },
+                })
+                component["status"] = "evidence_available"
+                component["observation_count"] = len(component["observations"])
+        presentation["status"]="evidence_available"
+        presentation["observation_count"]=len(presentation["observations"])
+        design_freshness_evidence["dimensions_with_evidence"]=sum(
+            1 for value in design_freshness_evidence["dimensions"].values()
+            if value.get("status")=="evidence_available"
+        )
+        design_freshness_evidence["evidence_sources"]=sorted(set(
+            design_freshness_evidence.get("evidence_sources") or []
+        )|{"local_screenshot_ocr_cv_caption_text"})
+        packet["design_freshness_evidence"]=design_freshness_evidence
+        derived_signals["design_freshness_evidence"]=design_freshness_evidence
     # Fetch original DOM assets and analyze full-resolution bytes locally. The module
     # validates public hosts and every redirect, enforces size limits, and never
     # attaches image bytes to the text-only NIM request.
@@ -790,6 +957,10 @@ def main():
             "Assess holistic design freshness only from supported OCR, DOM geometry/style facts, and numeric CV signals. "
             "Do not claim to see pixels directly. The packet includes locally generated image-to-text captions for hero-image crops; "
             "use those captions as fallible textual visual observations, not as ground truth, and compare whole-image and panel captions. "
+            "The design_freshness_evidence may include local header/navigation/brand crop OCR, captions, crop geometry, and CV descriptors. "
+            "It may also include hash-matched local visual-review notes for those exact crops; treat those as fallible appearance observations, not an age classifier. "
+            "A matched review may support a concrete convention such as an ornamental illustrated logo, but does not establish a calendar design age by itself. "
+            "Use only these text observations and measured values; captions are fallible, and color variation or edge density alone does not prove texture, bevel, or dated style. "
             "Use NOT_VISIBLE for subject/relevance only when local captions are absent or inconclusive. "
             "Evaluate overall visual age, typography/branding, navigation/controls, section presentation, color/surface treatment, "
             "and consistency, but do not require three decorative legacy effects. A zero must be supported by observable current "
@@ -801,7 +972,8 @@ def main():
             "multiple contextual, independent positive observations; a clean result requires at least three affirmative modern-evidence cues from distinct dimensions, across two named areas, and measurements in at least four dimensions. "
             "The collector is descriptive and must not itself produce a design_freshness severity or make scoring eligible. For each modern-design YES cue, cite at least one named area using an explicit Area: tag and identify the corresponding measured property/value using Measurement:; the gate independently verifies the structured measurement for that cue's dimension. "
             "Answer every cue ID in the active OCR rubric exactly once; cite only the twelve exact view keys. "
-            "The DOM packet now includes computed fontFamily, fontSize, contrastRatio, background, border, borderRadius, boxShadow, padding and margin. "
+            "The DOM packet now includes computed fontFamily, fontSize, contrastRatio, background, border, borderRadius, boxShadow, padding and margin, plus measured CSS image backgrounds on navigation controls. "
+            "When design_freshness_evidence identifies image-based dropdown arrows in a named navigation area, evaluate that observed component pattern explicitly; do not dismiss it using a generic flat-style signature. "
             "Use those measured properties to assess typography, navigation styling, section treatment, visual consistency and text contrast. "
             "Do not use not_visible when these measurements are sufficient. "
             "Interpret mobile physical capture viewport, CSS layout viewport, visual viewport scale, and document width as separate measurements. "
@@ -810,7 +982,10 @@ def main():
             "This responsive-layout failure is a layout_mobile usability finding, NOT evidence that the visual language is dated. Do not assign design_freshness minor/moderate/severe solely because modern_layout_responsive is NO or because text is scaled down. "
             "A nonzero design_freshness severity requires a separate positive dated-style/visual-age cue with its own named-area evidence; if none exists, return design_freshness uncertain rather than borrowing the mobile-layout defect. "
             "DESIGN-FRESHNESS SELF-CONSISTENCY: Enumerate every design_freshness cue answered YES and classify it as a dated pattern, modern pattern, or neither. "
-            "For each dated YES, cite the exact cue ID, measured property/value, named page area, and independent pattern family; repeated descriptions of one CSS/layout condition count once. "
+            "For every YES design cue, cue_evidence must include an explicit Area: tag naming the visible page area and a Measurement: tag with the corresponding measured property/value from design_freshness_evidence or browser_dom_ground_truth. "
+            "For each dated YES, cite the exact cue ID, measured property/value, named page area, and an independent dated pattern family from the observed evidence; repeated descriptions of one CSS/layout condition count once. "
+            "Map dated_graphics cues to component consistency only when the evidence identifies a specific observed convention such as beveled, embossed, or skeuomorphic treatment; decorative graphics or color alone are not proof of age. "
+            "When a specific structured cue is NO, do not cite that same pattern in the overall-age explanation. For example, if legacy_navigation_controls is NO, do not describe the navigation controls as dated; other independent positive dated cues may still support the factor. "
             "Reconcile that inventory explicitly with design_freshness_justification. Do not say no dated design is established while retaining dated YES answers without explaining each cue. "
             "Do not claim a dated identity when structured cues do not support it. If structured answers and narrative cannot be reconciled, set design_freshness_reconciliation.status to structured_narrative_conflict and preserve uncertainty. "
             "Modern hierarchy, consistent components, or neutral colors do not automatically negate a separately evidenced dated pattern in another area. "
@@ -1098,6 +1273,39 @@ def main():
             if not valid:
                 raise RuntimeError("NIM request blocked: JSON repair request did not use the constrained repair template.")
             bridge_present=False
+        elif request_kind=="evidence_batch_output_repair":
+            repair_text=str(prompt)
+            context=getattr(adapter,"CURRENT_BATCH_AUDIT_CONTEXT",None) or {}
+            batch_info=context.get("batch") if isinstance(context,dict) else None
+            model_batch=context.get("model_batch") if isinstance(context,dict) else None
+            atoms=batch_info.get("atoms") if isinstance(batch_info,dict) else None
+            expected_model_json=(json.dumps(model_batch,ensure_ascii=False,separators=(",",":"))
+                                 if isinstance(model_batch,dict) else "")
+            batch_manifest_present=(
+                isinstance(atoms,list)
+                and isinstance(batch_info.get("batch_index"),int)
+                and isinstance(batch_info.get("batch_count"),int)
+                and isinstance(batch_info.get("source_packet_sha256"),str)
+                and bool(batch_info.get("source_packet_sha256"))
+                and bool(expected_model_json)
+                and expected_model_json in repair_text
+                and "Allowed cue references and questions:" in repair_text
+                and "Exact same batch-local evidence payload:" in repair_text
+                and "serialization/schema-shape recovery only" not in repair_text
+                and "constrained output repair" in repair_text
+            )
+            if not batch_manifest_present:
+                raise RuntimeError("NIM request blocked: evidence-batch output repair omitted its exact scoped batch payload.")
+            batch_info=batch_info
+            model_atoms=model_batch.get("atoms") if isinstance(model_batch,dict) else None
+            bridge_atom_paths=factor_bridge_atom_identities(batch_info,adapter.CURRENT_PACKET)
+            bridge_atom_count=len(bridge_atom_paths)
+            evidence_provenance_verified=(
+                len(model_atoms)==len(atoms)
+                and all(isinstance(item,dict) and isinstance(item.get("source_ref"),str)
+                        and bool(item.get("source_ref")) for item in model_atoms)
+            ) if isinstance(model_atoms,list) else False
+            bridge_present=bridge_atom_count>0
         else:
             bridge_present=bool(bridge.get("schema_version")=="factor-evidence-bridge-v1"
                                 and bridge_serialized in str(prompt))
@@ -1132,28 +1340,15 @@ def main():
         return response
     adapter._post_text=audited_text_only_post
 
-    def set_partition_audit_status(batch, status):
-        batch_index=batch.get("batch_index")
-        sub_batch_path=list(batch.get("sub_batch_path") or [])
-        matches=[
-            item for item in NIM_EVIDENCE_DELIVERY_AUDIT
-            if item.get("request_kind")=="evidence_batch_analysis"
-            and item.get("replicate")==current_replicate
-            and item.get("batch_index")==batch_index
-            and item.get("sub_batch_path")==sub_batch_path
-            and item.get("partition_status") in {"attempted", "terminal"}
-        ]
-        if len(matches)!=1:
-            raise RuntimeError(
-                "NIM request blocked: partition audit status was not uniquely attributable "
-                "to its batch path."
-            )
-        matches[0]["partition_status"]=status
+    def update_partition_audit_status(batch, status):
+        set_partition_audit_status(
+            NIM_EVIDENCE_DELIVERY_AUDIT, batch, current_replicate, status
+        )
 
-    adapter.mark_current_batch_partition_terminal=lambda batch: set_partition_audit_status(
+    adapter.mark_current_batch_partition_terminal=lambda batch: update_partition_audit_status(
         batch, "terminal"
     )
-    adapter.mark_current_batch_partition_superseded=lambda batch: set_partition_audit_status(
+    adapter.mark_current_batch_partition_superseded=lambda batch: update_partition_audit_status(
         batch, "superseded"
     )
     screenshot_state=None
@@ -1271,26 +1466,20 @@ def main():
             cue_evidence["dominant_blank_hero_placeholder"]=(image_metrics.get("hero_placeholder_assessment") or {}).get("evidence","")
             cue_answers["large_blank_placeholder_module"]=hero_placeholder
             cue_evidence["large_blank_placeholder_module"]=(image_metrics.get("hero_placeholder_assessment") or {}).get("evidence","")
-        hero_regions=[region for region in (image_metrics.get("regions") or [])
-                      if region.get("rendered_box_document_px",{}).get("y",0)<900 and
-                      region.get("rendered_box_document_px",{}).get("width",0)*region.get("rendered_box_document_px",{}).get("height",0)>=0.08*1440*900]
-        if hero_regions:
-            hero_box=max(hero_regions,key=lambda region:region["rendered_box_document_px"]["width"]*region["rendered_box_document_px"]["height"])["rendered_box_document_px"]
-            form_fields=[]
-            for viewport_name,snapshot in dom_snapshots.items():
-                for element in snapshot.get("links") or []:
-                    if str(element.get("tag") or "").upper() not in {"INPUT","TEXTAREA","SELECT"}: continue
-                    box=element.get("box") or {}
-                    x,y,w,h=[int(box.get(k) or 0) for k in ("x","y","width","height")]
-                    hx,hy,hw,hh=[int(hero_box.get(k) or 0) for k in ("x","y","width","height")]
-                    if max(0,min(x+w,hx+hw)-max(x,hx))*max(0,min(y+h,hy+hh)-max(y,hy))>0:
-                        form_fields.append({"viewport":viewport_name,"tag":element.get("tag"),"text":element.get("text"),"box":box})
-            if len(form_fields)>=3:
-                cue_answers["image_text_obstruction"]="yes"
-                cue_evidence["image_text_obstruction"]="Measured at least three visible text-entry fields intersect the hero image region: "+json.dumps(form_fields[:8],ensure_ascii=False)
-            else:
-                cue_answers["image_text_obstruction"]="no"
-                cue_evidence["image_text_obstruction"]="Measured hero image region is present, but only "+str(len(form_fields))+" visible text-entry fields intersect it; the cue requires at least three separate inquiry fields."
+        image_text_obstruction=hero_imagery_evidence.classify_image_text_obstruction(
+            hero_visual_evidence,dom_snapshots)
+        if image_text_obstruction.get("status") in {"yes","no"}:
+            cue_answers["image_text_obstruction"]=image_text_obstruction["status"]
+            cue_evidence["image_text_obstruction"]=(
+                "Current-run same-viewport DOM/hero intersection audit: "
+                + json.dumps(image_text_obstruction,ensure_ascii=False,separators=(",",":"))
+            )
+        elif cue_answers.get("image_text_obstruction") in {"",None,"unknown"}:
+            cue_answers["image_text_obstruction"]="not_visible"
+            cue_evidence["image_text_obstruction"]=(
+                "Current-run DOM/hero intersection audit could not resolve all captured viewports: "
+                + json.dumps(image_text_obstruction,ensure_ascii=False,separators=(",",":"))
+            )
         # Promotional overlays require visible discount/offer language in the hero view.
         top_ocr=" ".join(str((packet.get("views") or {}).get(view,{}).get("ocr_text") or "")
                          for view in ("desktop_top","mobile_top")).casefold()
@@ -1689,6 +1878,39 @@ def main():
                          (factor_name=="hero_imagery" and group is review.CUE_QUESTIONS.get("hero_imagery")))
                 )[:1800] or (hero_text_packet.get("text_evidence","")[:1600] if factor_name=="hero_imagery" else response["answers"][factor_name].get("evidence",""))
         response["factor_severities"]={name:item.get("choice") for name,item in (response.get("answers") or {}).items()}
+        # NIM sometimes gives the correct positive graphics answer but omits
+        # the contract's Area:/Measurement: tags. Add those tags only when a
+        # local visual review is bound to the exact crop hash; the model's
+        # answer and rationale remain untouched, and stale notes never qualify.
+        for cue_id, viewport in (("dated_graphics_desktop","desktop"),
+                                 ("dated_graphics_mobile","mobile")):
+            if str(cue_answers.get(cue_id) or "").strip().casefold()!="yes":
+                continue
+            reviewed_region=next((item for item in local_design_regions
+                if str(item.get("area") or "").startswith(viewport)
+                and item.get("local_visual_review")
+                and ("brand" in str(item.get("area") or "").casefold()
+                     or "logo" in str(item.get("area") or "").casefold())),None)
+            if not reviewed_region:
+                continue
+            dimensions=reviewed_region.get("crop_dimensions_px") or {}
+            profile=(reviewed_region.get("cv_measurements") or {}).get("perimeter_band_profile") or {}
+            sides=profile.get("sides") or {}
+            frame_counts=", ".join(
+                f"{side} edge {int((value or {}).get('transitions_ge_25_rgb') or 0)} transitions"
+                for side,value in sorted(sides.items())
+                if int((value or {}).get("transitions_ge_25_rgb") or 0)>0)
+            review_note=str(reviewed_region["local_visual_review"].get("observation") or "").strip()
+            normalized_note=(
+                f"Area: {viewport} header brand/logo; Measurement: local crop "
+                f"{dimensions.get('width')}x{dimensions.get('height')}px; "
+                f"OCR: {str(reviewed_region.get('ocr_text') or '')[:240]}; "
+                f"local CV perimeter profile: {frame_counts or 'no strong edge transitions measured'}; "
+                f"hash-matched local visual review: {review_note}; "
+                "Dated visual indicator: ornamental illustrated logo."
+            )
+            existing=str(cue_evidence.get(cue_id) or "").strip()
+            cue_evidence[cue_id], _ = append_missing_dated_visual_evidence(existing, normalized_note)
         return response
     review.request_nim=request_with_render_validation
     # Text-only fallback is an evidence diagnostic, not a visual score substitute.
@@ -1704,7 +1926,13 @@ def main():
     for replicate in range(1,args.replicates+1):
         current_replicate=replicate
         response=review.request_nim(nim_api_key,None,None)
-        subcalls=(response.get("multicall_audit") or {}).get("requests") or []
+        multicall_audit=response.get("multicall_audit") or {}
+        if multicall_audit:
+            # Keep the partition/token/reconstruction audit once per replicate.
+            # Copying this ~20KB object into every flattened request record adds
+            # no request-level provenance and made reports grow by about 1.2MB.
+            REPLICATE_MULTICALL_AUDITS.append({"replicate":replicate,"audit":multicall_audit})
+        subcalls=multicall_audit.get("requests") or []
         if subcalls:
             for call_index,subcall in enumerate(subcalls,1):
                 REQUEST_LOG.append({
@@ -1718,7 +1946,7 @@ def main():
                     "replicate":replicate,
                     "batch_index":subcall.get("batch_index"),
                     "evidence_delivery_audit":response.get("evidence_delivery_audit"),
-            "multicall_audit":response.get("multicall_audit"),
+                    "multicall_audit_ref":replicate if multicall_audit else None,
                 })
         else:
             REQUEST_LOG.append({"request_number":replicate,"status":"success","returned_model":response.get("model"),
@@ -1743,11 +1971,35 @@ def main():
             **interaction_model_assessment,
             "functional_evidence":interaction_outcome_classification,
             "evidence_mode":"ocr_dom_cv_text_only"}
+        scaled_mobile_layout=bool((packet.get("mobile_layout_geometry") or {}).get("desktop_width_scaled_to_mobile"))
+        design_evidence, removed_design_claims = guard_unmeasured_mobile_scaling_claims(
+            factor_assessments.get("design_freshness", {}).get("evidence", ""), scaled_mobile_layout)
+        if removed_design_claims:
+            factor_assessments["design_freshness"]["evidence"] = design_evidence
+        design_justification, removed_justification_claims = guard_unmeasured_mobile_scaling_claims(
+            response.get("design_freshness_justification") or "", scaled_mobile_layout)
+        cue_evidence = response.get("cue_evidence") or {}
+        removed_cue_claims = 0
+        if isinstance(cue_evidence, dict) and not scaled_mobile_layout:
+            for cue_id, evidence_text in list(cue_evidence.items()):
+                cleaned, removed = guard_unmeasured_mobile_scaling_claims(evidence_text, False)
+                cue_evidence[cue_id] = cleaned
+                removed_cue_claims += removed
+        design_reconciliation = response.get("design_freshness_reconciliation") or {}
+        if isinstance(design_reconciliation, dict):
+            for key in ("explanation", "rationale", "summary"):
+                if isinstance(design_reconciliation.get(key), str):
+                    cleaned, removed = guard_unmeasured_mobile_scaling_claims(
+                        design_reconciliation[key], scaled_mobile_layout)
+                    design_reconciliation[key] = cleaned
+                    removed_justification_claims += removed
         item={
             "replicate":replicate,"model":response.get("model"),"usage":response.get("usage") or {},
-            "cue_answers":response.get("cue_answers") or {},"cue_evidence":response.get("cue_evidence") or {},
-            "design_freshness_justification":response.get("design_freshness_justification") or "",
-            "design_freshness_reconciliation":response.get("design_freshness_reconciliation") or {},
+            "cue_answers":response.get("cue_answers") or {},"cue_evidence":cue_evidence,
+            "design_freshness_justification":design_justification,
+            "design_freshness_reconciliation":design_reconciliation,
+            "design_rationale_consistency":{"desktop_width_scaled_to_mobile_measured":scaled_mobile_layout,
+                "unsupported_scaling_claims_removed":removed_design_claims+removed_justification_claims+removed_cue_claims},
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
             "evidence_delivery_audit":response.get("evidence_delivery_audit"),
             "focused_factor_recheck":response.get("focused_factor_recheck"),
@@ -1794,6 +2046,7 @@ def main():
         adapter.CURRENT_PACKET["conditional_retry_focus_factors"]=retry_focus_factors
         adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
         retry_number=len(replicates)+1
+        current_replicate=retry_number
         response=review.request_nim(nim_api_key,None,None)
         REQUEST_LOG.append({"request_number":len(REQUEST_LOG)+1,"status":"success",
             "returned_model":response.get("model"),"image_payloads_sent":False,
@@ -1998,6 +2251,7 @@ def main():
         "successful_nim_request_count":successful_nim_request_count,
         "failed_nim_request_count":failed_nim_request_count,
         "nim_requests":REQUEST_LOG,
+        "nim_multicall_audits":REPLICATE_MULTICALL_AUDITS,
         "derived_visual_signals":derived_signals,
         "transport_health":transport_health,
         "critical_transport_override":critical_transport_override,

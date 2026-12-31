@@ -3,8 +3,11 @@
 from __future__ import annotations
 import os
 import re
+import hashlib
 from pathlib import Path
 from typing import Callable
+import cv2
+import numpy as np
 from PIL import Image
 
 MODEL_ID = "Salesforce/blip-image-captioning-base"
@@ -94,6 +97,57 @@ def _ocr_crop(image: Image.Image) -> dict:
         return {"text": "", "words": [], "word_box_area_percent": None,
                 "status": "unavailable", "error_type": type(exc).__name__}
 
+
+def _perimeter_band_profile(pixels: np.ndarray) -> dict:
+    """Measure local RGB transitions near crop edges without labeling style.
+
+    Multiple sharp light/dark transitions around a logo crop can help a text
+    reviewer distinguish a framed or dimensional treatment from a flat mark.
+    This is only a measurement; it does not classify beveling or design age.
+    """
+    height, width = pixels.shape[:2]
+    if min(height, width) < 48:
+        return {"status": "insufficient_crop_size"}
+    arr = pixels.astype(np.float32)
+    depth = min(40, max(8, min(height, width) // 4))
+    inset_x = min(width // 4, max(2, height // 10))
+    inset_y = min(height // 4, max(2, width // 10))
+    profiles = {
+        "top": [arr[offset:offset + 2, inset_x:width - inset_x].mean(axis=(0, 1))
+                for offset in range(depth)],
+        "bottom": [arr[height - offset - 2:height - offset, inset_x:width - inset_x].mean(axis=(0, 1))
+                   for offset in range(depth)],
+        "left": [arr[inset_y:height - inset_y, offset:offset + 2].mean(axis=(0, 1))
+                 for offset in range(depth)],
+        "right": [arr[inset_y:height - inset_y, width - offset - 2:width - offset].mean(axis=(0, 1))
+                  for offset in range(depth)],
+    }
+    result = {}
+    for side, values in profiles.items():
+        values = np.asarray(values)
+        deltas = np.linalg.norm(np.diff(values, axis=0), axis=1)
+        transitions = [(index, float(value)) for index, value in enumerate(deltas) if value >= 25]
+        luma = values @ np.asarray([0.2126, 0.7152, 0.0722], dtype=np.float32)
+        highlight_bands = []
+        for index in range(1, len(luma) - 1):
+            neighbor_luma = max(float(luma[index - 1]), float(luma[index + 1]))
+            contrast = float(luma[index]) - neighbor_luma
+            if contrast >= 20 and luma[index] >= luma[index - 1] and luma[index] >= luma[index + 1]:
+                highlight_bands.append({
+                    "offset_px": index,
+                    "peak_luma": round(float(luma[index]), 1),
+                    "darker_adjacent_luma": round(neighbor_luma, 1),
+                    "minimum_adjacent_contrast": round(contrast, 1),
+                })
+        result[side] = {
+            "transitions_ge_25_rgb": len(transitions),
+            "max_adjacent_band_rgb_delta": round(float(deltas.max()), 1) if deltas.size else 0.0,
+            "strongest_transition_offset_px": int(deltas.argmax()) if deltas.size else None,
+            "highlight_bands_with_darker_adjacent_strips": highlight_bands,
+        }
+    return {"status": "measured", "edge_profile_depth_px": depth,
+            "rgb_delta_threshold": 25, "sides": result}
+
 def _caption_regions(image: Image.Image):
     regions = [("whole", image)]
     # Compare overlapping panels for wide and landscape hero regions. The overlap
@@ -104,6 +158,111 @@ def _caption_regions(image: Image.Image):
             ("right_panel", image.crop((max(0, int(image.width * .38)), 0, image.width, image.height))),
         ])
     return regions
+
+
+def collect_local_design_visual_evidence(screenshot_dir: Path, packet: dict,
+                                         captioner: Callable[[Image.Image], str] | None = None) -> dict:
+    """Describe header/navigation/logo crops locally and return text only.
+
+    Crop pixels are kept beside the capture for human review. The returned
+    record contains OCR, optional local captions, geometry and simple CV
+    descriptors; callers may place those strings in a text-only NIM packet.
+    """
+    screenshots = Path(screenshot_dir)
+    dom = (packet or {}).get("browser_dom_ground_truth") or {}
+    records = []
+    for viewport in ("desktop", "mobile"):
+        shot_path = screenshots / f"{viewport}_top.jpg"
+        if not shot_path.is_file():
+            continue
+        snapshot = dom.get(viewport) or {}
+        with Image.open(shot_path) as source:
+            frame = source.convert("RGB")
+        vw, vh = frame.size
+        capture = snapshot.get("capture_viewport") or snapshot.get("viewport") or {}
+        layout = snapshot.get("layout_viewport") or snapshot.get("viewport") or capture
+        layout_w = max(1, int(layout.get("width") or vw))
+        layout_h = max(1, int(layout.get("height") or vh))
+        scale_x, scale_y = vw / layout_w, vh / layout_h
+        regions = []
+        for nav_index, nav in enumerate(snapshot.get("navs") or []):
+            nav_box = nav.get("box") or {}
+            if not nav_box:
+                nav_box = nav.get("bounds") or {}
+            if nav_box:
+                regions.append((f"{viewport} navigation", nav_box))
+        if not regions:
+            nav_boxes = [
+                link.get("box") or {} for nav in (snapshot.get("navigation_inventory") or [])
+                for link in (nav.get("items") or []) if link.get("visible")
+            ]
+            nav_boxes = [box for box in nav_boxes if box]
+            if nav_boxes:
+                x0 = min(int(box.get("x") or 0) for box in nav_boxes)
+                y0 = min(int(box.get("y") or 0) for box in nav_boxes)
+                x1 = max(int(box.get("x") or 0) + int(box.get("width") or 0) for box in nav_boxes)
+                y1 = max(int(box.get("y") or 0) + int(box.get("height") or 0) for box in nav_boxes)
+                regions.append((f"{viewport} navigation", {"x":x0,"y":y0,"width":x1-x0,"height":y1-y0}))
+        for image in snapshot.get("images") or []:
+            label = (str(image.get("alt") or "") + " " + str(image.get("src") or "")).casefold()
+            if not re.search(r"\b(logo|brand)\b|logo", label):
+                continue
+            box = image.get("rendered") or image.get("box") or {}
+            if int(box.get("y") or 0) < layout_h * 0.35 and int(box.get("width") or 0) >= 60:
+                regions.append((f"{viewport} brand/logo", box))
+        for label, layout_box in regions:
+            x0 = max(0, int(round(int(layout_box.get("x") or 0) * scale_x)))
+            y0 = max(0, int(round(int(layout_box.get("y") or 0) * scale_y)))
+            x1 = min(vw, int(round((int(layout_box.get("x") or 0) + int(layout_box.get("width") or 0)) * scale_x)))
+            y1 = min(vh, int(round((int(layout_box.get("y") or 0) + int(layout_box.get("height") or 0)) * scale_y)))
+            if x1 - x0 < 16 or y1 - y0 < 16:
+                continue
+            crop = frame.crop((x0, y0, x1, y1))
+            crop_dir = screenshots / "design-freshness-local-evidence"
+            crop_dir.mkdir(parents=True, exist_ok=True)
+            crop_name = re.sub(r"[^a-z0-9]+", "-", label.casefold()).strip("-") + ".jpg"
+            crop_path = crop_dir / crop_name
+            crop.save(crop_path, format="JPEG", quality=92, optimize=True)
+            ocr = _ocr_crop(crop)
+            pixels = np.asarray(crop.convert("RGB"), dtype=np.uint8)
+            gray = cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY)
+            edges = cv2.Canny(gray, 80, 160)
+            caption = ""
+            caption_status = "unavailable"
+            caption_error = None
+            if captioner is not None:
+                try:
+                    caption = str(captioner(crop) or "").strip()[:500]
+                    caption_status = "complete" if caption else "empty"
+                except Exception as exc:
+                    failure = _captioner_error_record(exc, "design_region_caption")
+                    caption_status = "error"
+                    caption_error = failure
+            records.append({
+                "area": label,
+                "capture_box_px": {"x":x0,"y":y0,"width":x1-x0,"height":y1-y0},
+                "crop_dimensions_px": {"width":crop.width,"height":crop.height},
+                "crop_file": str(crop_path.relative_to(screenshots)),
+                "crop_sha256": hashlib.sha256(crop_path.read_bytes()).hexdigest(),
+                "ocr_text": ocr.get("text") or "",
+                "ocr_status": ocr.get("status"),
+                "local_caption": caption,
+                "caption_status": caption_status,
+                "caption_error": caption_error,
+                "cv_measurements": {
+                    "mean_rgb": [round(float(value), 1) for value in pixels.mean(axis=(0, 1))],
+                    "stddev_rgb": [round(float(value), 1) for value in pixels.std(axis=(0, 1))],
+                    "edge_pixel_percent": round(float(np.count_nonzero(edges) * 100 / max(1, edges.size)), 2),
+                    "perimeter_band_profile": _perimeter_band_profile(pixels),
+                },
+            })
+    return {
+        "status": "complete" if records else "unavailable",
+        "regions": records,
+        "execution": "local_cpu",
+        "image_bytes_sent_to_nim": False,
+        "interpretation_limit": "OCR, captions and CV values are observations; they do not assign design age or severity.",
+    }
 
 
 def has_quoted_caption_evidence(hero_evidence: dict, evidence_note: str) -> bool:
@@ -239,6 +398,68 @@ def classify_hero_composition_from_captions(hero_visual_evidence: dict) -> dict:
             "shared_lexical_terms": shared}
 
 
+def classify_image_text_obstruction(hero_visual_evidence: dict,
+                                    browser_dom_ground_truth: dict,
+                                    minimum_fields: int = 3) -> dict:
+    """Resolve the form-overlay cue against each captured hero and its DOM.
+
+    The cue requires at least three visible text-entry fields on the same hero.
+    Canonical hero boxes include CSS backgrounds, which may be absent from the
+    separate image-region CV list.
+    """
+    if (hero_visual_evidence or {}).get("status") != "captioned":
+        return {"status": "not_visible", "reason": "hero_capture_not_complete"}
+    images = {
+        str(item.get("viewport")): item
+        for item in (hero_visual_evidence or {}).get("images") or []
+        if isinstance(item, dict) and item.get("viewport") in {"desktop", "mobile"}
+    }
+    snapshots = browser_dom_ground_truth or {}
+    observations, incomplete = [], []
+    for viewport in ("desktop", "mobile"):
+        image = images.get(viewport)
+        snapshot = snapshots.get(viewport) if isinstance(snapshots, dict) else None
+        if (not image or image.get("capture_status") != "complete"
+                or not isinstance(snapshot, dict) or not isinstance(snapshot.get("links"), list)):
+            incomplete.append(viewport)
+            continue
+        box = image.get("box") or image.get("layout_box") or {}
+        hx, hy, hw, hh = [float(box.get(key) or 0) for key in ("x", "y", "width", "height")]
+        if hw <= 0 or hh <= 0:
+            incomplete.append(viewport)
+            continue
+        fields = []
+        for element in snapshot.get("links") or []:
+            if not isinstance(element, dict):
+                continue
+            tag = str(element.get("tag") or "").upper()
+            if tag not in {"INPUT", "TEXTAREA", "SELECT"}:
+                continue
+            if str(element.get("type") or "").casefold() == "hidden":
+                continue
+            field = element.get("box") or {}
+            x, y, width, height = [float(field.get(key) or 0)
+                                   for key in ("x", "y", "width", "height")]
+            intersection = max(0.0, min(x + width, hx + hw) - max(x, hx)) * max(
+                0.0, min(y + height, hy + hh) - max(y, hy))
+            if width > 0 and height > 0 and intersection > 0:
+                fields.append({"tag": tag, "type": str(element.get("type") or ""),
+                               "box": {"x": x, "y": y, "width": width, "height": height}})
+        observations.append({"viewport": viewport, "hero_kind": image.get("kind"),
+                             "hero_box": {"x": hx, "y": hy, "width": hw, "height": hh},
+                             "intersecting_text_entry_field_count": len(fields), "fields": fields})
+    if any(item["intersecting_text_entry_field_count"] >= minimum_fields for item in observations):
+        status, reason = "yes", "three_or_more_text_entry_fields_intersect_hero"
+    elif incomplete:
+        return {"status": "not_visible", "reason": "same_viewport_hero_or_dom_evidence_incomplete",
+                "minimum_fields": minimum_fields, "observations": observations,
+                "incomplete_viewports": incomplete}
+    else:
+        status, reason = "no", "no_captured_hero_intersects_three_text_entry_fields"
+    return {"status": status, "reason": reason, "minimum_fields": minimum_fields,
+            "observations": observations, "incomplete_viewports": incomplete}
+
+
 def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_name: str,
                                  captioner: Callable[[Image.Image], str] | None = None) -> dict:
     """Find first-viewport hero media, crop it locally, and convert pixels to text."""
@@ -288,8 +509,12 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
     candidates.sort(key=lambda x: (x["viewport"] != "desktop",
                                    -x.get("selection_priority", 0), -x["area_percent"]))
     if not candidates:
+        local_design_regions = collect_local_design_visual_evidence(
+            screenshots, packet, captioner=captioner
+        )
         return {"status": "no_hero_media_detected", "business_name": business_name,
                 "candidate_count": 0, "images": [],
+                "local_design_visual_evidence": local_design_regions,
                 "transport_invariant": "No screenshot or image bytes are sent to NIM."}
     # Caption only the largest rendered hero per viewport. This avoids spending
     # inference time on small badges/icons while retaining responsive crop evidence.
@@ -378,8 +603,12 @@ def collect_hero_visual_evidence(screenshot_dir: Path, packet: dict, business_na
         for x in completed
     ]
     status = "captioned" if captions_ok else "broken_hero_media" if broken_hero and not completed else "captions_incomplete" if completed else "capture_incomplete"
+    local_design_regions = collect_local_design_visual_evidence(
+        screenshots, packet, captioner=model
+    )
     return {"status": status,
         "business_name": business_name, "candidate_count": len(candidates), "images": results,
+        "local_design_visual_evidence": local_design_regions,
         "broken_hero_media": [{"viewport": x["viewport"], "src": x.get("src"), "alt": x.get("alt"), "natural_dimensions_px": x.get("natural_dimensions_px")} for x in broken_hero],
         "text_evidence": "\n".join(text_lines)[:7000],
         "captioner": {"model": MODEL_ID, "status": captioner_status, "execution": "local_cpu",

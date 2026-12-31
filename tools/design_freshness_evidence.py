@@ -21,7 +21,9 @@ DIMENSIONS = (
 
 
 def _number(value):
-    match = re.search(r"-?\d+(?:\.\d+)?", str(value or ""))
+    # Zero is a valid coordinate/measurement (not a missing value), especially
+    # for navigation and background assets aligned to the top viewport edge.
+    match = re.search(r"-?\d+(?:\.\d+)?", str("" if value is None else value))
     return float(match.group(0)) if match else None
 
 
@@ -263,6 +265,65 @@ def collect_design_freshness_evidence(dom_snapshots: dict, capture_metadata: dic
                 "evidence": f"{len(control_styles)} controls expose computed style signatures; most common signature covers {repeated_control_styles / len(control_styles):.0%}.",
                 "measurements": {"control_count": len(control_styles), "style_signature_count": len(style_signatures),
                                  "most_common_style_share": round(repeated_control_styles / len(control_styles), 3)},
+            })
+        # Preserve a concrete navigation convention that the broad style
+        # signatures above hide: image-backed dropdown indicators are a
+        # measurable component pattern, not just a neutral color/style count.
+        nav_boxes = [_box(link) for nav in navs for link in (nav.get("links") or [])]
+        if not nav_boxes:
+            nav_boxes = [_box(link) for link in nav_links]
+        navigation_image_backgrounds = []
+        for item in snapshot.get("css_background_images") or []:
+            if str(item.get("tag") or "").upper() != "A":
+                continue
+            background_image = str(item.get("backgroundImage") or "")
+            if "url(" not in background_image.casefold():
+                continue
+            item_box = _box(item)
+            x, y = _number(item_box.get("x")), _number(item_box.get("y"))
+            item_width, item_height = _number(item_box.get("width")), _number(item_box.get("height"))
+            if None in (x, y, item_width, item_height) or item_width <= 0 or item_height <= 0:
+                continue
+            overlaps_navigation = False
+            for nav_box in nav_boxes:
+                nx, ny = _number(nav_box.get("x")), _number(nav_box.get("y"))
+                nw, nh = _number(nav_box.get("width")), _number(nav_box.get("height"))
+                if None in (nx, ny, nw, nh):
+                    continue
+                overlap_width = max(0, min(x + item_width, nx + nw) - max(x, nx))
+                overlap_height = max(0, min(y + item_height, ny + nh) - max(y, ny))
+                if overlap_width * overlap_height > 0:
+                    overlaps_navigation = True
+                    break
+            if overlaps_navigation:
+                assets = re.findall(r"url\((?:['\"])?([^)'\" ]+)", background_image, re.I)
+                asset_names = [asset.rsplit("/", 1)[-1].split("?", 1)[0] for asset in assets]
+                navigation_image_backgrounds.append({
+                    "asset_names": asset_names[:4],
+                    "background_repeat": str(item.get("backgroundRepeat") or "unknown"),
+                    "box": {"x": x, "y": y, "width": item_width, "height": item_height},
+                })
+        if navigation_image_backgrounds:
+            asset_names = sorted({
+                name for item in navigation_image_backgrounds for name in item["asset_names"]
+            })
+            dropdown_arrow_assets = [name for name in asset_names if "dropdown" in name.casefold() and "arrow" in name.casefold()]
+            convention = "image-based dropdown arrows" if dropdown_arrow_assets else "CSS image backgrounds on navigation links"
+            observations["component_consistency"].append({
+                "viewport": viewport_name,
+                "finding": "navigation_image_background_inventory",
+                "evidence": (
+                    f"Area: {viewport_name} navigation; Measurement: {len(navigation_image_backgrounds)} navigation controls use CSS image backgrounds; "
+                    f"assets: {', '.join(asset_names[:6]) or 'asset names unavailable'}. Observed convention: {convention}."
+                ),
+                "measurements": {
+                    "navigation_control_css_image_background_count": len(navigation_image_backgrounds),
+                    "navigation_control_css_image_background_assets": asset_names[:8],
+                    "navigation_control_background_repeat_values": sorted({
+                        item["background_repeat"] for item in navigation_image_backgrounds
+                    }),
+                    "navigation_control_boxes": [item["box"] for item in navigation_image_backgrounds[:12]],
+                },
             })
         if width and doc_width:
             observations["layout_conventions"].append({

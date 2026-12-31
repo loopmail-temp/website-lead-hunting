@@ -1,6 +1,7 @@
 import ast
 import unittest
 from pathlib import Path
+from run_website_ocr_assessment import set_partition_audit_status
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "tools" / "run_website_ocr_assessment.py"
@@ -39,6 +40,18 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn("complete factor evidence bridge partition coverage was not verified", source)
         self.assertIn("reconstruction_verified_before_requests", source)
         self.assertIn('"evidence_delivery_audit":response.get("evidence_delivery_audit")', source)
+
+    def test_runner_allows_only_exact_scoped_evidence_batch_output_repair(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn('elif request_kind=="evidence_batch_output_repair":', source)
+        self.assertIn('expected_model_json in repair_text', source)
+        self.assertIn('"Exact same batch-local evidence payload:" in repair_text', source)
+        self.assertIn("evidence-batch output repair omitted its exact scoped batch payload", source)
+
+    def test_runner_requires_cue_specific_design_measurements_and_consistency(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn("For every YES design cue, cue_evidence must include an explicit Area: tag", source)
+        self.assertIn("When a specific structured cue is NO, do not cite that same pattern", source)
         self.assertIn("interaction_behavior_assessment", source)
         self.assertIn("interaction_outcome_classification", source)
 
@@ -126,6 +139,37 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('"retry_errors":focused_errors', source)
         self.assertIn('review.request_nim(nim_api_key,None,None)', source)
         self.assertNotIn('for media_type,items,key in', source)
+
+    def test_nim_model_is_configurable_and_has_early_text_only_preflight(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        adapter = (ROOT / "tools" / "nim_text_evidence_adapter.py").read_text(encoding="utf-8")
+        self.assertIn('os.environ.get("NVIDIA_NIM_MODEL"', source)
+        self.assertIn('"NVIDIA_NIM_MODEL"', adapter)
+        self.assertIn('"--nim-preflight-only"', source)
+        self.assertIn('"event":"nim_preflight_failed"', source)
+        self.assertIn('payload,_=text_only_post(nim_api_key', source)
+        self.assertIn('args.output=args.output/"report.json"', source)
+
+    def test_partition_audit_supersedes_earlier_same_path_attempts(self):
+        batch = {"batch_index": 4, "sub_batch_path": [1, 0], "source_packet_sha256": "sha"}
+        entries = [
+            {"request_kind": "evidence_batch_analysis", "replicate": 3,
+             "batch_index": 4, "sub_batch_path": [1, 0], "source_packet_sha256": "sha",
+             "partition_status": "attempted", "attempt_id": 1},
+            {"request_kind": "evidence_batch_analysis", "replicate": 3,
+             "batch_index": 4, "sub_batch_path": [1, 0], "source_packet_sha256": "sha",
+             "partition_status": "attempted", "attempt_id": 2},
+            {"request_kind": "evidence_batch_analysis", "replicate": 2,
+             "batch_index": 4, "sub_batch_path": [1, 0], "source_packet_sha256": "sha",
+             "partition_status": "attempted", "attempt_id": 3},
+        ]
+        set_partition_audit_status(entries, batch, 3, "terminal")
+        self.assertEqual([item["partition_status"] for item in entries],
+                         ["superseded", "terminal", "attempted"])
+
+    def test_conditional_retry_uses_its_own_replicate_audit_identity(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn("retry_number=len(replicates)+1\n        current_replicate=retry_number\n        response=review.request_nim", source)
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from datetime import date
@@ -22,7 +23,11 @@ from mobile_emulation import mobile_context_options, mobile_emulation_metadata
 API_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 # Text-only NIM receives OCR/CV records for the exact twelve-view protocol.
 # Screenshot bytes remain local to the capture runner.
-TEXT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+# This adapter sends OCR/DOM/CV text only. Use the provisioned text endpoint;
+# the VL route is not available to every NIM account and receives no images here.
+TEXT_MODEL = os.environ.get(
+    "NVIDIA_NIM_MODEL", "nvidia/nemotron-3.5-super-120b-a12b"
+).strip()
 # Evidence extraction needs only a compact completion for <=16 short observations.
 EVIDENCE_BATCH_COMPLETION_TOKENS = 4_096
 EVIDENCE_BATCH_MAX_PROMPT_TOKENS = 65_536
@@ -409,7 +414,8 @@ def _dom_snapshot(page, requested_viewport: dict | None = None) -> dict:
       const backgrounds=[...document.querySelectorAll('body *')].filter(visible).map(e=>({
         e,s:getComputedStyle(e)})).filter(x=>x.s.backgroundImage&&x.s.backgroundImage!=='none')
         .slice(0,60).map(x=>({tag:x.e.tagName,className:String(x.e.className||'').slice(0,100),
-          backgroundImage:x.s.backgroundImage.slice(0,300),backgroundSize:x.s.backgroundSize,box:box(x.e)}));
+          backgroundImage:x.s.backgroundImage.slice(0,300),backgroundSize:x.s.backgroundSize,
+          backgroundRepeat:x.s.backgroundRepeat,box:box(x.e)}));
       const headings=[...document.querySelectorAll('h1,h2,h3,h4')].filter(visible).slice(0,100).map(e=>({
         tag:e.tagName,text:text(e),box:box(e),scrollWidth:e.scrollWidth,clientWidth:e.clientWidth,
         scrollHeight:e.scrollHeight,clientHeight:e.clientHeight,overflow:getComputedStyle(e).overflow,
@@ -1313,18 +1319,25 @@ def resolve_evidence_references(packet: dict) -> dict:
     return resolve(envelope)
 
 def evidence_size_audit(packet: dict) -> dict:
-    """Report serialized character/byte sizes and exact repeated structures by source path."""
+    """Report sizes plus a bounded sample of exact repeats by source path."""
     field_sizes = {}
     seen = {}
     repeated = []
+    repeat_count = 0
+    repeated_characters = 0
+    repeat_sample_limit = 100
     def walk(value, path="$"):
+        nonlocal repeat_count, repeated_characters
         encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         if isinstance(value, (dict, list)) and len(encoded) >= 64:
             digest = __import__("hashlib").sha256(encoded.encode("utf-8")).hexdigest()
             if digest in seen:
-                repeated.append({"canonical_path": seen[digest], "duplicate_path": path,
-                                 "characters": len(encoded), "utf8_bytes": len(encoded.encode("utf-8")),
-                                 "sha256": digest})
+                repeat_count += 1
+                repeated_characters += len(encoded)
+                if len(repeated) < repeat_sample_limit:
+                    repeated.append({"canonical_path": seen[digest], "duplicate_path": path,
+                                     "characters": len(encoded), "utf8_bytes": len(encoded.encode("utf-8")),
+                                     "sha256": digest})
             else:
                 seen[digest] = path
         if isinstance(value, dict):
@@ -1342,8 +1355,11 @@ def evidence_size_audit(packet: dict) -> dict:
         "total_utf8_bytes": len(json.dumps(packet or {}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")),
         "top_level_fields": field_sizes,
         "exact_repeated_structures": repeated,
-        "exact_repeat_count": len(repeated),
-        "exact_repeat_characters": sum(item["characters"] for item in repeated),
+        "exact_repeat_count": repeat_count,
+        "exact_repeat_characters": repeated_characters,
+        "exact_repeat_sample_count": len(repeated),
+        "exact_repeat_samples_truncated": repeat_count > len(repeated),
+        "exact_repeat_sample_limit": repeat_sample_limit,
     }
 
 
@@ -2336,7 +2352,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 except ReferenceContractError as repair_error:
                     rejection["repair_reference_rejection"] = repair_error.audit_record
                     raise ValueError(
-                        "Constrained observation repair returned invalid batch-local references."
+                        "evidence_response_schema_invalid: constrained observation repair returned invalid batch-local references."
                     ) from repair_error
                 try:
                     parsed_batch = validate_batch_observations(
@@ -2903,18 +2919,25 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
 
 
 def evidence_size_audit(packet: dict) -> dict:
-    """Report serialized character/byte sizes and exact repeated structures by source path."""
+    """Report sizes plus a bounded sample of exact repeats by source path."""
     field_sizes = {}
     seen = {}
     repeated = []
+    repeat_count = 0
+    repeated_characters = 0
+    repeat_sample_limit = 100
     def walk(value, path="$"):
+        nonlocal repeat_count, repeated_characters
         encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         if isinstance(value, (dict, list)) and len(encoded) >= 64:
             digest = __import__("hashlib").sha256(encoded.encode("utf-8")).hexdigest()
             if digest in seen:
-                repeated.append({"canonical_path": seen[digest], "duplicate_path": path,
-                                 "characters": len(encoded), "utf8_bytes": len(encoded.encode("utf-8")),
-                                 "sha256": digest})
+                repeat_count += 1
+                repeated_characters += len(encoded)
+                if len(repeated) < repeat_sample_limit:
+                    repeated.append({"canonical_path": seen[digest], "duplicate_path": path,
+                                     "characters": len(encoded), "utf8_bytes": len(encoded.encode("utf-8")),
+                                     "sha256": digest})
             else:
                 seen[digest] = path
         if isinstance(value, dict):
@@ -2932,8 +2955,11 @@ def evidence_size_audit(packet: dict) -> dict:
         "total_utf8_bytes": len(json.dumps(packet or {}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")),
         "top_level_fields": field_sizes,
         "exact_repeated_structures": repeated,
-        "exact_repeat_count": len(repeated),
-        "exact_repeat_characters": sum(item["characters"] for item in repeated),
+        "exact_repeat_count": repeat_count,
+        "exact_repeat_characters": repeated_characters,
+        "exact_repeat_sample_count": len(repeated),
+        "exact_repeat_samples_truncated": repeat_count > len(repeated),
+        "exact_repeat_sample_limit": repeat_sample_limit,
     }
 
 

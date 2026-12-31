@@ -800,6 +800,37 @@ class TokenAwarePipelineTests(unittest.TestCase):
         self.assertEqual(splits[0], ("unknown_cue_id", 2, 2))
         self.assertTrue(all(item[0] == "unknown_cue_id" for item in splits))
 
+    def test_invalid_repair_references_retry_by_recursive_batch_split(self):
+        batch = {
+            "batch_index": 2, "batch_count": 4, "source_packet_sha256": "c" * 64,
+            "dependency_groups": [],
+            "atoms": [{"path": ["views", "desktop_top", "ocr", str(i)], "value": i}
+                      for i in range(4)],
+        }
+        calls = []
+        splits = []
+
+        def analyze(part):
+            calls.append(len(part["atoms"]))
+            if len(part["atoms"]) > 1:
+                raise ValueError(
+                    "evidence_response_schema_invalid: constrained observation repair returned invalid batch-local references."
+                )
+            atom = part["atoms"][0]
+            return {"observations": [{
+                "cue_id": "hero_presence", "source_path": atom["path"],
+                "observation": "Grounded finding.",
+            }]}
+
+        result = analyze_with_observation_splitting(
+            batch, analyze,
+            on_split=lambda original, left, right: splits.append(original["split_reason"]),
+            expected_cue_ids=["hero_presence"],
+        )
+        self.assertEqual(len(result["observations"]), 4)
+        self.assertEqual(calls, [4, 2, 1, 1, 2, 1, 1])
+        self.assertEqual(splits, ["response_schema_invalid"] * 3)
+
     def test_unknown_cue_id_on_single_atom_fails_closed(self):
         batch = {
             "batch_index": 1, "batch_count": 1, "source_packet_sha256": "a" * 64,

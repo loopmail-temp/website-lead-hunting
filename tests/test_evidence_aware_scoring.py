@@ -697,6 +697,55 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertFalse(_dated_visual_indicator("legacy_color_surface_desktop","color_visual_consistency","Earth-tone palette with contrast ratios below 4.5:1."))
         self.assertFalse(_dated_visual_indicator("legacy_navigation_controls_mobile","component_consistency","Nested navigation depth 4, uppercase labels, and image-based menu icon."))
         self.assertTrue(_dated_visual_indicator("legacy_navigation_controls_desktop","component_consistency","Image-sliced navigation controls with beveled glossy raised treatment."))
+    def test_dated_graphics_requires_named_area_measured_component_and_specific_pattern(self):
+        cues = {"dated_graphics_desktop": "yes"}
+        evidence = {
+            "dated_graphics_desktop": (
+                "Area: header navigation and service cards; Measurement: 64 measured controls "
+                "across 9 style signatures; Dated visual indicator: beveled controls."
+            )
+        }
+        dimensions = {
+            "component_consistency": {"status": "evidence_available", "observations": [
+                {"measurements": {"control_count": 64, "style_signature_count": 9}}
+            ]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_size_sample_count": 58}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [{"measurements": {"viewport_width": 1440}}]},
+            "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"heading_count": 1}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(), "cue_answers": cues,
+                     "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "moderate"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["severity"], "moderate")
+        self.assertEqual(design["evidence_gate"]["basis"], "single_strong_dated_pattern")
+
+    def test_ornamental_illustrated_logo_is_a_measured_dated_graphics_pattern(self):
+        cues={"dated_graphics_desktop":"yes"}
+        evidence={"dated_graphics_desktop":(
+            "Area: desktop brand/logo; Measurement: 508x200px local crop; OCR reads CREATIVE CARPENTRY; "
+            "CV measures six RGB edge transitions on each of three frame edges and a highlight band "
+            "24.8 luma points above darker adjacent bands. Dated visual indicator: ornamental illustrated logo."
+        )}
+        dimensions={
+            "component_consistency":{"status":"evidence_available","observations":[
+                {"measurements":{"control_crop_dimensions_px":{"width":508,"height":200},
+                                  "control_crop_perimeter_band_profile":{"left":{"transitions_ge_25_rgb":6}}}}
+            ]},
+            "typography":{"status":"evidence_available","observations":[{"measurements":{"font_size_sample_count":58}}]},
+            "layout_conventions":{"status":"evidence_available","observations":[{"measurements":{"viewport_width":1440}}]},
+            "visual_hierarchy_composition":{"status":"evidence_available","observations":[{"measurements":{"heading_count":1}}]},
+        }
+        replicate={"replicate":1,"factors":self.factors(),"cue_answers":cues,"cue_evidence":evidence}
+        replicate["factors"]["design_freshness"]["severity"]="moderate"
+        apply_evidence_gates([replicate],{"design_freshness_evidence":{"dimensions":dimensions}})
+        design=replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"],"assessed")
+        self.assertEqual(design["severity"],"moderate")
+        self.assertIn("ornamental_illustrated_branding",design["evidence_gate"]["reconciliation"]["dated_indicator_families"])
+
     def test_dated_claim_with_wrong_dimension_measurements_is_uncertain(self):
         r={"replicate":1,"factors":self.factors(),"cue_answers":{"legacy_typography_branding_desktop":"yes"},
         "cue_evidence":{"legacy_typography_branding_desktop":"Area: header navigation; Measurement: 7 uppercase links."}}
@@ -860,6 +909,23 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertFalse(_dated_visual_indicator(
             "legacy_section_presentation_desktop", "contemporary_presentation_patterns",
             "Area: services; Measurement: 3 repeated image-overlay service blocks with icon and text overlays."))
+
+    def test_independent_dated_graphics_does_not_conflict_with_negative_navigation_cue(self):
+        from evidence_aware_scoring import _design_narrative_consistency
+        result = _design_narrative_consistency({
+            "legacy_navigation_controls_desktop": "no",
+            "dated_graphics_desktop": "yes",
+        }, "Navigation controls are consistent and modern. The service cards use beveled graphics.")
+        self.assertEqual(result["status"], "consistent_or_unresolved")
+        self.assertEqual(result["specific_conflicting_cues"], [])
+
+    def test_narrative_cannot_call_negative_navigation_cue_dated(self):
+        from evidence_aware_scoring import _design_narrative_consistency
+        result = _design_narrative_consistency({
+            "legacy_navigation_controls_desktop": "no",
+        }, "The navigation controls use a dated presentation.")
+        self.assertEqual(result["status"], "contradictory")
+        self.assertIn("legacy_navigation_controls_desktop", result["specific_conflicting_cues"])
 
 
     def test_repeated_descriptions_of_one_navigation_defect_count_as_one_family(self):

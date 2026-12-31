@@ -43,6 +43,7 @@ MODERN_DESIGN_CUE_DIMENSIONS = {
 def _design_cue_dimension(cue_id):
  if cue_id in MODERN_DESIGN_CUE_DIMENSIONS:return MODERN_DESIGN_CUE_DIMENSIONS[cue_id]
  cue=cue_id.casefold()
+ if cue.startswith("dated_graphics_"):return "component_consistency"
  if any(x in cue for x in ("typography","branding","font")):return "typography"
  if any(x in cue for x in ("navigation","control","component")):return "component_consistency"
  if any(x in cue for x in ("layout","responsive","overflow")):return "layout_conventions"
@@ -65,7 +66,7 @@ MODERN_DESIGN_INDICATORS = {
 }
 DATED_DESIGN_INDICATORS = {
  "typography": ("decorative display font used for body", "inconsistent typographic hierarchy", "body text below 12px", "unreadably condensed body typography", "multiple conflicting font systems within the same role"),
- "component_consistency": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "image-sliced navigation", "sprite-based navigation controls", "image-based dropdown arrows"),
+ "component_consistency": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "ornamental illustrated logo", "ornamental clip-art logo", "image-sliced navigation", "sprite-based navigation controls", "image-based dropdown arrows"),
  "layout_conventions": ("table-based page layout", "fixed-width canvas without mobile reflow", "desktop-width layout scaled down on mobile"),
  "color_visual_consistency": ("repeating bitmap texture", "tiled background texture", "skeuomorphic color-and-surface treatment", "beveled gradient surface system"),
  "contemporary_presentation_patterns": ("skeuomorphic presentation", "beveled panel framing", "repeating bitmap texture", "image-sliced gallery framing", "fixed-width canvas without mobile reflow"),
@@ -84,6 +85,7 @@ def _dated_visual_indicator(cue, dimension, note):
 
 DATED_INDICATOR_FAMILIES = {
     "skeuomorphic_surface": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "skeuomorphic color-and-surface treatment", "beveled gradient surface system", "beveled panel framing", "skeuomorphic presentation"),
+    "ornamental_illustrated_branding": ("ornamental illustrated logo", "ornamental clip-art logo"),
     "legacy_image_navigation": ("image-sliced navigation", "sprite-based navigation controls", "sprite-based dropdown arrows", "image-based dropdown arrows"),
     "rigid_nonresponsive_layout": ("table-based page layout", "fixed-width canvas without mobile reflow", "desktop-width layout scaled down on mobile"),
     "legacy_typography": ("decorative display font used for body", "unreadably condensed body typography", "body text below 12px"),
@@ -108,7 +110,7 @@ def _weak_dated_corroborators(note, dimension):
 def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
     """Validate modern and dated evidence separately; family diversity strengthens confidence only."""
     aliases = {
-        "header_navigation": ("header", "navigation", "desktop_top", "mobile_top", "masthead", "desktop controls", "mobile controls"),
+        "header_navigation": ("header", "navigation", "desktop_top", "mobile_top", "masthead", "brand", "logo", "desktop controls", "mobile controls"),
         "hero": ("hero", "banner"),
         "main_content": ("main content", "desktop content", "mobile content", "desktop sections", "mobile sections",
                          "desktop section", "mobile section", "desktop_mid", "mobile_mid", "desktop_lower", "mobile_lower", "services", "service cards", "about"),
@@ -221,10 +223,10 @@ def _design_narrative_consistency(cue_answers, justification):
         "multiple_areas_dated_desktop", "multiple_areas_dated_mobile",
     )
     dated_yes = [key for key, value in cue_answers.items()
-                 if (key.startswith("legacy_") or key in dated_ids)
+                 if (key.startswith(("legacy_", "dated_graphics_")) or key in dated_ids)
                  and str(value).strip().casefold() == "yes"]
     dated_no = [key for key, value in cue_answers.items()
-                if (key.startswith("legacy_") or key in dated_ids)
+                if (key.startswith(("legacy_", "dated_graphics_")) or key in dated_ids)
                 and str(value).strip().casefold() == "no"]
     text = str(justification or "").casefold()
     denies_dated = bool(re.search(
@@ -232,9 +234,36 @@ def _design_narrative_consistency(cue_answers, justification):
         r"|\b(no|not)\s+(dated|legacy|outdated)\s+(design\s+)?(cues|patterns|conventions)\b",
         text))
     affirms_dated = bool(re.search(
-        r"\b(dated composition|dated convention|dated presentation|legacy pattern|outdated design|old-fashioned|skeuomorphic|beveled|image-sliced)\b",
+        r"\b(dated composition|dated convention|dated presentation|legacy pattern|outdated design|old-fashioned|skeuomorphic|beveled|image-sliced|ornamental illustrated logo)\b",
         text))
-    conflict = bool((dated_yes and denies_dated) or (dated_no and affirms_dated))
+    specific_conflicts = []
+    negative_patterns = {
+        "legacy_navigation_controls": r"\b(navigation\s+controls?|nav\s+controls?|buttons?|menus?)\b",
+        "legacy_typography_branding": r"\b(typography|font|branding|type spacing)\b",
+        "legacy_section_presentation": r"\b(section presentation|service cards?|content blocks?)\b",
+        "legacy_color_surface": r"\b(color|surface|palette|background)\b",
+        "dated_graphics": r"\b(graphics|beveled|embossed|badges?|textures?|logos?)\b",
+    }
+    clauses = re.split(r"[.;\n]+", text)
+    for cue_id in dated_no:
+        if cue_id.startswith("overall_visual_age_") and affirms_dated:
+            specific_conflicts.append(cue_id)
+            continue
+        if cue_id.startswith("multiple_areas_dated_") and re.search(
+                r"\b(across|multiple|several|recur|recurring)\b[^.\n]{0,100}\b(areas?|sections?|patterns?)\b", text):
+            specific_conflicts.append(cue_id)
+            continue
+        pattern = next((value for prefix, value in negative_patterns.items()
+                        if cue_id.startswith(prefix)), None)
+        if pattern and any(
+                re.search(pattern, clause) and re.search(
+                    r"\b(dated|legacy|outdated|old-fashioned|skeuomorphic|beveled|embossed|image-sliced)\b",
+                    clause)
+                for clause in clauses):
+            specific_conflicts.append(cue_id)
+    conflict = bool((dated_yes and denies_dated)
+                    or (affirms_dated and not dated_yes)
+                    or specific_conflicts)
     return {
         "status": "contradictory" if conflict else "consistent_or_unresolved",
         "reason": "narrative_structured_cue_conflict" if conflict else None,
@@ -242,6 +271,7 @@ def _design_narrative_consistency(cue_answers, justification):
         "structured_dated_no": dated_no,
         "narrative_denies_dated_patterns": denies_dated,
         "narrative_affirms_dated_patterns": affirms_dated,
+        "specific_conflicting_cues": specific_conflicts,
     }
 
 

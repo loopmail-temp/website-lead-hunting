@@ -9,6 +9,44 @@ import nim_hero_imagery_evidence as evidence
 from nim_ocr_text_rubric_v1 import cue_factor_severities
 
 class HeroEvidenceTests(unittest.TestCase):
+    def test_css_background_hero_is_resolved_from_same_viewport_dom(self):
+        hero = {"status": "captioned", "images": [
+            {"viewport": "desktop", "kind": "css_background", "capture_status": "complete",
+             "box": {"x": 0, "y": 50, "width": 1440, "height": 800}},
+            {"viewport": "mobile", "kind": "css_background", "capture_status": "complete",
+             "box": {"x": 0, "y": 40, "width": 390, "height": 270}},
+        ]}
+        dom = {
+            "desktop": {"links": [
+                {"tag": "INPUT", "type": "text", "box": {"x": 100, "y": 100, "width": 250, "height": 35}},
+                {"tag": "INPUT", "type": "text", "box": {"x": 450, "y": 100, "width": 250, "height": 35}},
+                {"tag": "INPUT", "type": "email", "box": {"x": 800, "y": 100, "width": 250, "height": 35}},
+            ]},
+            "mobile": {"links": []},
+        }
+        result = evidence.classify_image_text_obstruction(hero, dom)
+        self.assertEqual(result["status"], "yes")
+        self.assertEqual(result["observations"][0]["intersecting_text_entry_field_count"], 3)
+
+    def test_css_background_hero_is_no_when_form_fields_are_below_hero(self):
+        hero = {"status": "captioned", "images": [
+            {"viewport": "desktop", "kind": "css_background", "capture_status": "complete",
+             "box": {"x": 0, "y": 53, "width": 1440, "height": 797}},
+            {"viewport": "mobile", "kind": "css_background", "capture_status": "complete",
+             "box": {"x": 0, "y": 40, "width": 390, "height": 273}},
+        ]}
+        dom = {
+            "desktop": {"links": [
+                {"tag": "INPUT", "type": "text", "box": {"x": 535, "y": 4279, "width": 346, "height": 38}},
+                {"tag": "INPUT", "type": "text", "box": {"x": 535, "y": 4329, "width": 346, "height": 38}},
+                {"tag": "INPUT", "type": "text", "box": {"x": 535, "y": 4379, "width": 346, "height": 38}},
+            ]},
+            "mobile": {"links": []},
+        }
+        result = evidence.classify_image_text_obstruction(hero, dom)
+        self.assertEqual(result["status"], "no")
+        self.assertEqual(result["observations"][0]["intersecting_text_entry_field_count"], 0)
+
     def test_caption_and_ocr_are_text_only_and_keep_view_geometry(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
