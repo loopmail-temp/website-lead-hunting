@@ -56,7 +56,8 @@ jobs:
           python -m py_compile \
             tools/duckai_file_playwright_anonymous_ci.py \
             tools/run_duckai_four_conversations.py \
-            tools/creative_stone_duckai_gap_analysis.py
+            tools/creative_stone_duckai_gap_analysis.py \
+            tools/score_duckai_replicates.py
 
       - name: Prepare actual desktop and mobile screenshot set
         run: |
@@ -110,6 +111,14 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Compute v28 three-replicate score
+        if: steps.finalize.outcome == 'success'
+        shell: bash
+        run: |
+          python tools/score_duckai_replicates.py \
+            --output-dir "$OUTPUT_DIR" \
+            --run-id "$SOURCE_RUN_ID"
 
       - name: Remove transient browser state and diagnostics before artifact upload
         if: always()
