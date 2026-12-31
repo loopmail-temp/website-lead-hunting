@@ -26,7 +26,7 @@ def test_synthesis_inventory_diagnostics_identifies_missing_cue_ids():
 
 def test_synthesis_inventory_validator_rejects_missing_cue_ids():
     result = _complete(["cue_a"])
-    with pytest.raises(ValueError, match="exactly match"):
+    with pytest.raises(ValueError, match="exactly match the production cue inventory"):
         validate_synthesis_result(result, ["cue_a", "cue_b"])
 
 
@@ -94,20 +94,20 @@ def test_multicall_pipeline_does_not_recover_unexpected_or_duplicate_ids():
         calls.append(True)
         return _complete(["cue_b"])
 
-    with pytest.raises(ValueError, match="exactly match"):
+    with pytest.raises(ValueError, match="exactly the requested cue inventory"):
         run_multicall_pipeline(
             packet, analyze, synthesize, ids,
             max_tokens=4096, reserved_tokens=512,
             prepared_batches=batches, repair_synthesis=repair,
         )
-    assert calls == []
+    assert calls == [True]
 
     result = _complete(ids)
     result["_duplicate_cue_ids"] = ["cue_a"]
-    with pytest.raises(ValueError, match="exactly match"):
+    with pytest.raises(ValueError, match="exactly the requested cue inventory"):
         run_multicall_pipeline(
             packet, analyze, lambda _payload: result, ids,
             max_tokens=4096, reserved_tokens=512,
             prepared_batches=batches, repair_synthesis=repair,
         )
-    assert calls == []
+    assert calls == [True, True]

@@ -3,7 +3,7 @@
   "default_profile": "website_assessment",
   "profiles": {
     "website_assessment": {
-      "repository": "benspilker-yahoo/website-lead-hunting",
+      "repository": "loopmail-temp/website-lead-hunting",
       "ref": "duckai-chatgpt",
       "required_paths": [
         "tools/workflow_preflight.py",
