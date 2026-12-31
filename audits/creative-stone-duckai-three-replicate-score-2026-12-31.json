@@ -1,0 +1,344 @@
+Warning: truncated output (original token count: 13947)
+Total output lines: 365
+
+{
+  "record_type": "duckai_three_replicate_scored_assessment",
+  "schema_version": "1.0",
+  "assessment_id": "creative-stone-duckai-three-replicate-2026-12-31",
+  "source_run_id": "53045115106",
+  "provider": "Duck.ai",
+  "scoring_version": "fixed-factors-v28-duckai",
+  "replicate_count": 3,
+  "replicate_scores": [
+    20,
+    15,
+    20
+  ],
+  "replicate_score_mean": 18.333333333333332,
+  "replicate_score_range": 5,
+  "aggregation_method": "arithmetic_mean_rounded_half_up",
+  "score": 18,
+  "verdict": "Pass",
+  "numeric_score_computed": true,
+  "scope": {
+    "scored_factors": [
+      "Design freshness",
+      "Readability",
+      "Layout and mobile use",
+      "Hero imagery",
+      "Image quality",
+      "Broken images"
+    ],
+    "excluded_factors": {
+      "Interactions": "No interaction behavior was tested; excluded from scoring."
+    },
+    "all_three_reviews_used_same_screenshot_capture_set": true,
+    "normalizer_design_freshness_safeguard_applied": true,
+    "v25_reference_score_changed": false,
+    "nim_called": false,
+    "chatgpt_workflow_called": false
+  },
+  "replicates": [
+    {
+      "replicate": 1,
+      "score": 20,
+      "verdict": "pass",
+      "factor_points": {
+        "hero_imagery": 0,
+        "image_quality": 5,
+        "design_freshness": 5,
+        "readability": 5,
+        "layout_mobile": 5,
+        "broken_images": 0,
+        "interactions": 0
+      },
+      "design_freshness_adjustment": {
+        "applied": true,
+        "from": "moderate",
+        "to": "minor",
+        "reason": "severe requires three distinct dated-pattern families across two major areas and concrete user impact; moderate requires two distinct families across two major areas and concrete user impact",
+        "pattern_families": [],
+        "major_areas": []
+      },
+      "excluded_factors": [
+        "interactions"
+      ],
+      "factors": {
+        "hero_imagery": {
+          "label": "Hero imagery",
+          "state": "assessed",
+          "severity": "none",
+          "evidence": "Hero imagery: assessed (none) — Observation: A prominent outdoor living/patio image leads the desktop page, and the mobile view presents a clear project image beneath the page heading; Impact: visitors can quickly see relevant stone-and-woodwork project imagery; Screenshot refs: Home_desktop_1440_viewport.jpg, hero; Home_mobile_390_viewport.jpg, first project image; Confidence: high; Missing evidence: none for the visible Home hero; Source=screenshots | Hero imagery: assessed (none) — Observation: A prominent outdoor patio/carpentry photograph leads the Services page on desktop and mobile; it is relevant to the services shown; Impact: the page has clear, relevant visual context; Screenshot refs: Services_desktop_1440_viewport.jpg, top hero; Services_mobile_390_viewport.jpg, top hero; Confidence: medium; Missing evidence: the audit’s hero descriptions concern Home, not Services, so no corresponding Home screenshots are available here to assess; Source=screenshots | Hero imagery: assessed (none) — Observation: A prominent outdoor carpentry/landscape image leads the visible Portfolio page on desktop and mobile. Impact: The page has a clear visual lead; no meaningful hero-media problem is evident in these captures. Screenshot refs: Portfolio_desktop_1440_viewport.jpg (hero); Portfolio_mobile_390_viewport.jpg (hero); Confidence: medium; Missing evidence: Other page-group hero screenshots are not included in this conversation; Source=screenshots | Hero imagery: assessed (none) — Observation: A prominent, relevant outdoor stonework/carpentry scene and branded header lead the estimate page; Impact: the imagery gives visitors immediate visual context for the business; Screenshot refs: Estimate_desktop_1440_viewport.jpg (top hero/header), Estimate_mobile_390_viewport.jpg (top hero/header); Confidence: medium; Missing evidence: the corresponding Home-page screenshots referenced by the hero audit headline are not attached in this conversation; Source=screenshots",
+          "source": "screenshots_and_script_audit",
+          "reported_source": "screenshots_and_script_audit"
+        },
+        "image_quality": {
+          "label": "Image quality",
+          "state": "assessed",
+          "severity": "minor",
+          "evidence": "Image quality: assessed (minor) — Observation: The prominent outdoor project imagery is relevant and generally clear, though the mobile screenshot’s project image is shown at a smaller size; Impact: the image communicates the work, but fine project details are less easy to inspect on mobile; Screenshot refs: Home_desktop_1440_viewport.jpg, hero image; Home_mobile_390_viewport.jpg, first project image; Confidence: medium; Missing evidence: original image files and higher-resolution inspection of sharpness and cropping; Source=screenshots | Image quality: uncertain — Observation: The Services page contains several relevant project photographs, but the supplied captures are too small to judge their sharpness, compression, or crop reliably; Impact: image quality’s effect on evaluating the work remains undetermined; Screenshot refs: Services_desktop_1440_full.jpg, service photographs; Services_mobile_390_full.jpg, service photographs; Confidence: low; Missing evidence: original-size image assets or higher-resolution screenshots; Source=screenshots | Image quality: assessed (minor) — Observation: The portfolio grid contains many project photos, but individual thumbnails are small in the full-page views; the visible hero is larger and appears clear enough to identify its scene. Impact: Visitors may need to open or inspect images more closely to evaluate project details. Screenshot refs: Portfolio_desktop_1440_full.jpg (portfolio image grid); Portfolio_mobile_390_full.jpg (portfolio image grid); Portfolio_desktop_1440_viewport.jpg (hero); Confidence: low; Missing evidence: Larger individual project images and image detail/quality checks; Source=screenshots | Image quality: assessed (minor) — Observation: The visible hero image and logo are recognizable, though the mobile header image is tightly cropped around the branding and surrounding scene; Impact: the crop leaves less of the project imagery visible on mobile, but no supplied view shows an unclear or visibly broken hero; Screenshot refs: Estimate_desktop_1440_viewport.jpg (top hero/header), Estimate_mobile_390_viewport.jpg (top hero/header); Confidence: low; Missing evidence: original image assets and higher-resolution views to judge sharpness, compression, and crop quality reliably; Source=screenshots",
+          "source": "screenshots",
+          "reported_source": "screenshots"
+        },
+        "design_freshness": {
+          "label": "Design freshness",
+          "state": "assessed",
+          "severity": "minor",
+          "evidence": "Design freshness: assessed (moderate) — Observation: The desktop full-page screenshot shows large sepia-toned and brick-like textured background treatments; these visible textures are a dated-design signal under the rubric, rather than evidence inferred from the color palette or layout; Impact: the decorative treatment may make the site feel less current and compete with its project content; Screenshot refs: Home_desktop_1440_full.jpg, textured middle and lower page areas; Confidence: medium; Missing evidence: higher-resolution captures or source-backed measurements to confirm whether the textures repeat or are tiled; Source=screenshots | Design freshness: uncertain — Observation: The Services screenshots show a textured background and gold-toned navigation, but these alone do not establish a dated visual convention; no clearly verifiable skeuomorphic, tiled-bitmap, sprite-based, or equivalent treatment can be confirmed from the supplied views; Impact: no dated-design impact is established; Screenshot refs: Services_desktop_1440_viewport.jpg, top and visible content; Services_mobile_390_viewport.jpg, top and visible content; Confidence: low; Missing evidence: clearer, higher-resolution evidence of any suspected visual treatment and comparison of equivalent components across pages; Source=screenshots | Design freshness: uncertain — Observation: The screenshots show textured, wood/stone-like backgrounds and a prominent illustrated logo, but they do not establish whether the textures are repeating bitmap tiles or another treatment; no dated convention can be confirmed from appearance alone. Impact: No specific freshness-related user harm is established. Screenshot refs: Portfolio_desktop_1440_viewport.jpg (header and hero); Portfolio_desktop_1440_full.jpg (page background and footer); Portfolio_mobile_390_viewport.jpg (header and hero); Portfolio_mobile_390_full.jpg (page background and footer); Confidence: low; Missing evidence: Source or inspection confirming how the textures are rendered, plus comparable views of the other page groups; Source=screenshots | Design freshness: uncertain — Observation: The screenshots show a timber-and-stone background, a gold gradient navigation bar, and a branded image header; these alone do not establish a dated-design convention under the rubric. No clearly verifiable qualifying convention is established here; Impact: no supported dated-design impact can be concluded; Screenshot refs: Estimate_desktop_1440_viewport.jpg (top/header and hero), Estimate_mobile_390_viewport.jpg (header and navigation); Confidence: low; Missing evidence: clearer evidence of a specifically qualifying visual treatment and its measurement, such as materially inconsistent typography within equivalent roles or a fixed-width canvas that scales down instead of reflowing; Source=screenshots Rubric safeguard: severity reduced to minor; severe requires three distinct dated-pattern families across two major areas and concrete user impact; moderate requires two distinct families across two major areas and concrete user impact.",
+          "source": "screenshots",
+          "reported_source": "screenshots"
+        },
+        "readability": {
+          "label": "Readability",
+          "state": "assessed",
+          "severity": "minor",
+          "evidence": "Readability: assessed (minor) — Observation: Text in the desktop service section appears small, while the visible heading and body copy remain readable; mobile service copy is also visible but small; Impact: visitors may need extra effort to scan service information, especially on mobile; Screenshot refs: Home_desktop_1440_full.jpg, service-content area; Home_mobile_390_viewport.jpg, service copy below the project image; Confidence: medium; Missing evidence: higher-resolution views and accessibility measurements for text size and contrast; Source=screenshots | Readability: assessed (minor) — Observation: Services body copy and small navigation labels appear dense and small, especially in the desktop initial view; the mobile view shows service copy at a narrow width; Impact: reading requires extra effort, but the supplied screenshots do not establish practically unreadable text or difficulty across two distinct substantial areas; Screenshot refs: Services_desktop_1440_viewport.jpg, service text below “OUR SERVICES”; Services_mobile_390_viewport.jpg, text below “OUR SERVICES”; Confidence: medium; Missing evidence: original-resolution screenshots and accessibility/text-size measurements; Source=screenshots | Readability: assessed (minor) — Observation: The portfolio introduction and image-page text appear small, especially in the mobile view, but remain legible in the supplied captures. Impact: Reading requires some extra effort, particularly on the narrow screen. Screenshot refs: Portfolio_desktop_1440_viewport.jpg (introduction below the hero); Portfolio_mobile_390_viewport.jpg (introduction); Portfolio_mobile_390_full.jpg (portfolio content); Confidence: medium; Missing evidence: Higher-resolution captures or direct text-size and contrast measurements; Source=screenshots | Readability: assessed (minor) — Observation: Small labels and explanatory text are visible around the estimate form, while the main “FREE ESTIMATE” heading and form fields remain legible; Impact: some users may need extra effort to read the smaller instructions and labels, but the supplied views do not show text that is practically unreadable; Screenshot refs: Estimate_desktop_1440_viewport.jpg (estimate introduction and form), Estimate_mobile_390_viewport.jpg (estimate introduction and form); Confidence: medium; Missing evidence: full-resolution captures or measured text sizes and contrast for the smaller form text; Source=screenshots",
+          "source": "screenshots",
+          "reported_source": "screenshots"
+        },
+        "layout_mobile": {
+          "label": "Layout and mobile use",
+          "state": "assessed",
+          "severity": "minor",
+          "evidence": "Layout and mobile use: assessed (minor) — Observation: The mobile screenshot shows the page content arranged within the narrow viewport, with a visible Menu and Back bar and no apparent clipping in the shown area; Impact: the captured top content appears usable, but the screenshot does not establish behavior across the whole site or other viewport widths; Screenshot refs: Home_mobile_390_viewport.jpg, header/navigation and service-content area; Home_mobile_390_full.jpg, full-page content; Confidence: medium; Missing evidence: verified interaction behavior, other page groups, and tablet-device evidence; Source=screenshots | Layout and mobile use: assessed (none) — Observation: The mobile Services view reflows into a single-column presentation with the service image below the introductory text; no clipping, overlap, or horizontal overflow is visible in the supplied mobile viewport; Impact: no specific mobile-use failure is demonstrated; Screenshot refs: Services_mobile_390_viewport.jpg, top through first service image; Services_mobile_390_full.jpg, full page; Confidence: medium; Missing evidence: interaction and task testing on device, plus overflow measurements—the audit reports mobile_overflow.status=not_assessed; Source=screenshots_and_script_audit | Layout and mobile use: assessed (minor) — Observation: The mobile screenshots show a compact header with visible Menu and Back controls and a narrow, vertically stacked portfolio; no clipping or horizontal overflow is apparent in the supplied views. The provided user_note reports 12 interactive targets below 44×44 CSS pixels in the original scored mobile finding; that is an audit-context fact, not a count independently verified from these screenshots. Impact: Small touch targets may be harder to activate; no blocked task or overflow is shown here. Screenshot refs: Portfolio_mobile_390_viewport.jpg (header controls); Portfolio_mobile_390_full.jpg (page layout); Confidence: medium; Missing evidence: Element-level measurements and interaction checks for the targets, and mobile screenshots for the other page groups; Source=screenshots_and_script_audit | Layout and mobile use: assessed (minor) — Observation: The mobile estimate form is arranged in a narrow, stacked layout, and the supplied mobile top view shows no visible horizontal clipping; the supplied context records aligned Android 390px screenshots with no horizontal overflow. The context also records 12 interactive targets below 44×44 CSS px in the original scored mobile finding, but that is a supplied prior audit observation, not a direct count verifiable from these screenshots; Impact: small targets may be harder to activate accurately on touch devices; Screenshot refs: Estimate_mobile_390_viewport.jpg (navigation and upper form), Estimate_mobile_390_full.jpg (full-page estimate); Confidence: medium; Missing evidence: current measured target dimensions and interaction-area measurements; tablet-device evidence is intentionally excluded; Source=screenshots_and_script_audit",
+          "source": "screenshots_and_script_audit",
+          "reported_source": "screenshots_and_script_audit"
+        },
+        "broken_images": {
+          "label": "Broken images",
+          "state": "assessed",
+          "severity": "none",
+          "evidence": "Broken images: assessed (none) — Observation: No broken-image placeholders are visible in the supplied Home screenshots; the automated image-load inventory reports failed_image_count: 0 and reported_failed_image_count: 0; Impact: no visible or inventory-reported failed image is disrupting the captured Home experience; Screenshot refs: Home_desktop_1440_viewport.jpg and Home_desktop_1440_full.jpg, Home page; Home_mobile_390_viewport.jpg and Home_mobile_390_full.jpg, Home page; exact audit field: audit.broken_images.failed_image_count and audit.broken_images.reported_failed_image_count; Confidence: medium; Missing evidence: the inventory’s coverage and method details, plus visual evidence for the other page groups; Source=screenshots_and_script_audit | Broken images: assessed (none) — Observation: No visibly broken image is apparent in the supplied Services screenshots; the audit reports audit.broken_images.failed_image_count=0 and audit.broken_images.reported_failed_image_count=0; Impact: no customer-facing missing-image failure is evidenced; Screenshot refs: Services_desktop_1440_full.jpg, full page; Services_mobile_390_full.jpg, full page; Confidence: medium; Missing evidence: asset-load verification beyond the supplied audit inventory and coverage confirmation for these exact Services captures; Source=screenshots_and_script_audit | Broken images: assessed (none) — Observation: The supplied audit reports audit.broken_images.failed_image_count: 0 and reported_failed_image_count: 0; no visibly broken image is apparent in the attached Portfolio screenshots. Impact: No image-loading failure is evidenced for the inspected material. Screenshot refs: Portfolio_desktop_1440_full.jpg (portfolio grid); Portfolio_mobile_390_full.jpg (portfolio grid); Confidence: medium; Missing evidence: The audit’s per-asset inventory and visual coverage for the other page groups; Source=screenshots_and_script_audit | Broken images: assessed (none) — Observation: No failed image is visibly apparent in the supplied screenshots; the automated inventory reports broken_images.failed_image_count: 0 and broken_images.reported_failed_image_count: 0; Impact: no supported evidence of a customer-facing broken-image failure; Screenshot refs: Estimate_desktop_1440_viewport.jpg (top hero/header and form), Estimate_desktop_1440_full.jpg (full page), Estimate_mobile_390_viewport.jpg (top hero/header and form), Estimate_mobile_390_full.jpg (full page); Confidence: medium; Missing evidence: the inventory’s asset-level details and broader page groups are not available in this conversation; Source=screenshots_and_script_audit",
+          "source": "screenshots_and_script_audit",
+          "reported_source": "screenshots_and_script_audit"
+        },
+        "interactions": {
+          "label": "Interactions",
+          "state": "not_applicable",
+          "severity": null,
+          "evidence": "Interaction behavior was not tested. Excluded from this visual score, consistent with prior scored record handling.",
+          "source": "script_audit",
+          "reported_source": "script_audit"
+        }
+      }
+    },
+    {
+      "replicate": 2,
+      "score": 15,
+      "verdict": "pass",
+      "factor_points": {
+        "hero_imagery": 0,
+        "image_quality": 5,
+        "design_freshness": 0,
+        "readability": 5,
+        "layout_mobile": 5,
+        "broken_images": 0,
+        "interactions": 0
+      },
+      "design_freshness_adjustment": {
+        "applied": false,
+        "reason": "below_moderate"
+      },
+      "excluded_factors": [
+        "interactions"
+      ],
+      "factors": {
+        "hero_imagery": {
+          "label": "Hero imagery",
+          "state": "assessed",
+          "severity": "none",
+          "evidence": "Hero imagery: assessed (none) — Observation: A prominent outdoor-living/patio photograph leads the page, with the hero also showing a finished outdoor space. Impact: Relevant project imagery immediately communicates the business’s work. Screenshot refs: Home_desktop_1440_viewport.jpg—hero; Home_mobile_390_viewport.jpg—top image and first content photograph; Confidence: medium; Missing evidence: Other page hero evidence and customer feedback on image relevance; Source=screenshots | Hero imagery: assessed (none) — Observation: A prominent photograph of an outdoor stone patio and carpentry setting leads the Services page and is relevant to the business. Impact: The image provides immediate visual context for the services; no meaningful hero-media problem is visible. Screenshot refs: Services_desktop_1440_viewport.jpg (top hero); Services_mobile_390_viewport.jpg (top hero). Confidence: medium; Missing evidence: other page groups’ screenshots, which are excluded from this conversation. Source=screenshots | Hero imagery: assessed (none) — Observation: A prominent carpentry/landscape image leads the desktop and mobile Portfolio captures; Impact: the page is image-led and its hero provides an immediate visual entry point; Screenshot refs: Portfolio_desktop_1440_viewport.jpg (top hero), Portfolio_mobile_390_viewport.jpg (top hero); Confidence: high; Missing evidence: the Home page screenshots referenced by the audit are not attached in this conversation; Source=screenshots | Hero imagery: assessed (none) — Observation: A prominent, relevant outdoor stonework/carpentry image and business logo lead the page; Impact: The imagery provides immediate context for the business and its work; Screenshot refs: Estimate_desktop_1440_viewport.jpg (hero), Estimate_mobile_390_viewport.jpg (hero); Confidence: high; Missing evidence: Other page hero captures are not attached in this conversation; Source=screenshots",
+          "source": "screenshots_and_script_audit",
+          "reported_source": "screenshots_and_script_audit"
+        },
+        "image_quality": {
+          "label": "Image quality",
+          "state": "assessed",
+          "severity": "minor",
+          "evidence": "Image quality: assessed (none) — Observation: The visible outdoor-space photographs appear clear and relevant at the supplied display size, without an obvious poor crop or visible degradation. Impact: No image-quality obstacle is apparent in these Home views. Screenshot refs: Home_desktop_1440_viewport.jpg—hero; Home_mobile_390_viewport.jpg—outdoor-living photograph; Confidence: low; Missing evidence: Original-resolution assets and the remaining page screenshots; Source=screenshots | Image quality: assessed (none) — Observation: The visible patio and masonry project photos appear relevant and sufficiently clear in the supplied captures; no obvious blur, severe crop, or image degradation is apparent. Impact: The images can communicate examples of the work without a clear visible quality barrier. Screenshot refs: Services_desktop_1440_viewport.jpg (right-side project photo); Services_desktop_1440_full.jpg (service project photos); Services_mobile_390_viewport.jpg (patio project photo); Services_mobile_390_full.jpg (project photos). Confidence: low; Missing evidence: original-resolution assets and evidence for image quality across the other pages. Source=screenshots | Image quality: assessed (minor) — Observation: The portfolio grid shows many small project thumbnails, with details difficult to discern at the captured scale; Impact: visitors may have trouble evaluating individual projects from the overview; Screenshot refs: Portfolio_desktop_1440_full.jpg (project-thumbnail grid), Portfolio_mobile_390_full.jpg (stacked thumbnail grid); Confidence: low; Missing evidence: original-size images and evidence about image sharpness, relevance, …1947 tokens truncated….status=not_assessed does not establish overflow either way. Source=screenshots_and_script_audit | Layout and mobile use: assessed (minor) — Observation: The mobile Portfolio page reflows into a narrow single-column presentation with no visible horizontal overflow; supplied context reports 12 interactive targets below 44×44 CSS px; Impact: small tap targets may make controls harder to use, though the broader DOM inventory is not a direct count of failures; Screenshot refs: Portfolio_mobile_390_viewport.jpg (header controls), Portfolio_mobile_390_full.jpg (page layout); Confidence: medium; Missing evidence: target-by-target dimensions and verification beyond the Portfolio screenshots; Source=screenshots_and_script_audit | Layout and mobile use: assessed (minor) — Observation: The aligned 390px mobile view shows the estimate form reflowing within the screen without visible horizontal overflow; the supplied prior context reports 12 interactive targets below 44×44 CSS px, a potential touch-target issue rather than a verified count of all DOM controls; Impact: Some controls may be harder to tap accurately; Screenshot refs: Estimate_mobile_390_viewport.jpg (form fields and controls); Exact audit/context field: user_note — “the original scored mobile finding enumerated 12 interactive targets below 44x44 CSS px”; Confidence: medium; Missing evidence: Per-control dimensions and an interaction check on the aligned mobile capture; Source=screenshots_and_script_audit",
+          "source": "screenshots_and_script_audit",
+          "reported_source": "screenshots_and_script_audit"
+        },
+        "broken_images": {
+          "label": "Broken images",
+          "state": "assessed",
+          "severity": "none",
+          "evidence": "Broken images: assessed (none) — Observation: No broken-image placeholder is visible in the supplied Home screenshots; the audit reports broken_images.failed_image_count=0 and broken_images.reported_failed_image_count=0 in the inspection image-load inventory. Impact: No supplied evidence indicates a customer-facing missing image. Screenshot refs: Home_desktop_1440_full.jpg—visible page imagery; Home_mobile_390_full.jpg—visible page imagery; Confidence: medium; Missing evidence: Asset-load coverage details and the other page groups; the reported zero is limited to the supplied audit inventory; Source=screenshots_and_script_audit | Broken images: assessed (none) — Observation: No broken-image placeholder is visible in the supplied Services screenshots; the automated audit reports audit.broken_images.failed_image_count=0 and audit.broken_images.reported_failed_image_count=0. Impact: No customer-facing missing-image failure is evidenced in this inspection. Screenshot refs: Services_desktop_1440_full.jpg and Services_mobile_390_full.jpg (visible page images); exact audit field: audit.broken_images.failed_image_count=0 and audit.broken_images.reported_failed_image_count=0. Confidence: medium; Missing evidence: coverage and timing details for the image-load inventory; the audit is not visual verification of every possible visit or state. Source=screenshots_and_script_audit | Broken images: assessed (none) — Observation: No visibly broken image is apparent in the attached Portfolio captures; the audit reports audit.broken_images.failed_image_count: 0 and audit.broken_images.reported_failed_image_count: 0; Impact: no customer-facing image failure is evidenced here; Screenshot refs: Portfolio_desktop_1440_full.jpg (project grid), Portfolio_mobile_390_full.jpg (project grid); Confidence: medium; Missing evidence: visual coverage of the other page groups; the zero counts are an inspection inventory, not independent visual verification; Source=screenshots_and_script_audit | Broken images: assessed (none) — Observation: No visibly broken image appears in the attached Estimate screenshots; the supplied inventory reports zero failed images across the four pages; Impact: No image-loading failure is evidenced in the available material; Screenshot refs: Estimate_desktop_1440_viewport.jpg (hero), Estimate_desktop_1440_full.jpg (full page), Estimate_mobile_390_viewport.jpg (hero and form), Estimate_mobile_390_full.jpg (full page); Exact audit field: audit.broken_images.failed_image_count=0 and audit.broken_images.reported_failed_image_count=0; Confidence: medium; Missing evidence: Asset-level results or repeat captures to establish whether any failures were transient; Source=screenshots_and_script_audit",
+          "source": "screenshots_and_script_audit",
+          "reported_source": "screenshots_and_script_audit"
+        },
+        "interactions": {
+          "label": "Interactions",
+          "state": "not_applicable",
+          "severity": null,
+          "evidence": "Interaction behavior was not tested. Excluded from this visual score, consistent with prior scored record handling.",
+          "source": "script_audit",
+          "reported_source": "script_audit"
+        }
+      }
+    },
+    {
+      "replicate": 3,
+      "score": 20,
+      "verdict": "pass",
+      "factor_points": {
+        "hero_imagery": 0,
+        "image_quality": 5,
+        "design_freshness": 5,
+        "readability": 5,
+        "layout_mobile": 5,
+        "broken_images": 0,
+        "interactions": 0
+      },
+      "design_freshness_adjustment": {
+        "applied": true,
+        "from": "moderate",
+        "to": "minor",
+        "reason": "severe requires three distinct dated-pattern families across two major areas and concrete user impact; moderate requires two distinct families across two major areas and concrete user impact",
+        "pattern_families": [],
+        "major_areas": []
+      },
+      "excluded_factors": [
+        "interactions"
+      ],
+      "factors": {
+        "hero_imagery": {
+          "label": "Hero imagery",
+          "state": "assessed",
+          "severity": "none",
+          "evidence": "Hero imagery: assessed (none) — Observation: A large, relevant outdoor-living/pool scene leads the desktop Home page; the mobile hero retains the property imagery above the page heading. Impact: The imagery quickly communicates the business’s outdoor construction work. Screenshot refs: Home_desktop_1440_viewport.jpg, hero; Home_mobile_390_viewport.jpg, upper image area. Confidence: medium; Missing evidence: Other page groups and confirmation of image behavior beyond the captures; Source=screenshots | Hero imagery: assessed (none) — Observation: A prominent, relevant outdoor patio/stonework image leads the page. Impact: It quickly signals the kind of work offered. Screenshot refs: Services_desktop_1440_viewport.jpg, top hero; Services_mobile_390_viewport.jpg, top hero; Confidence: medium; Missing evidence: Other page-group hero evidence and image-source or resolution details; Source=screenshots | Hero imagery: assessed (none) — Observation: The portfolio page opens with a prominent, relevant outdoor carpentry/landscaping image. Impact: The image gives visitors an immediate visual cue about the company’s work. Screenshot refs: Portfolio_desktop_1440_viewport.jpg, hero; Portfolio_mobile_390_viewport.jpg, hero; Confidence: medium; Missing evidence: Image-quality or relevance evidence for the separate Home page hero beyond the audit’s unverified description; Source=screenshots | Hero imagery: assessed (none) — Observation: A prominent, relevant outdoor stonework/patio image and business branding lead the estimate page; Impact: the imagery immediately signals the service being offered; Screenshot refs: Estimate_desktop_1440_viewport.jpg (hero), Estimate_mobile_390_viewport.jpg (mobile hero); Confidence: medium; Missing evidence: no additional evidence needed to assess the visible hero; Source=screenshots",
+          "source": "screenshots_and_script_audit",
+          "reported_source": "screenshots_and_script_audit"
+        },
+        "image_quality": {
+          "label": "Image quality",
+          "state": "assessed",
+          "severity": "minor",
+          "evidence": "Image quality: assessed (none) — Observation: The visible outdoor-living photograph appears clear, relevant, and reasonably cropped in the supplied desktop and mobile views. Impact: The image supports rather than distracts from understanding the service. Screenshot refs: Home_desktop_1440_viewport.jpg, hero; Home_mobile_390_full.jpg, outdoor-living image. Confidence: low; Missing evidence: Full-resolution assets and the other page groups; Source=screenshots | Image quality: assessed (minor) — Observation: The hero and service photos are relevant, but their detail looks somewhat soft in the supplied captures. Impact: Some workmanship details may be harder to examine at a glance. Screenshot refs: Services_desktop_1440_viewport.jpg, hero; Services_desktop_1440_full.jpg, service photos; Services_mobile_390_viewport.jpg, hero and first service photo; Confidence: low; Missing evidence: Original asset files or full-resolution inspection to distinguish source-image quality from capture scaling; Source=screenshots | Image quality: assessed (minor) — Observation: The portfolio gallery is visible as a dense grid of project images, but the supplied full-page views are too small to judge sharpness or cropping reliably. Impact: Visitors may have difficulty inspecting individual project details at a glance. Screenshot refs: Portfolio_desktop_1440_full.jpg, gallery; Portfolio_mobile_390_full.jpg, gallery; Confidence: low; Missing evidence: Readable, enlarged gallery imagery and source-backed image-quality measurements; Source=screenshots | Image quality: assessed (minor) — Observation: The hero image and branded sign are relevant, but fine detail appears somewhat soft at the supplied screenshot scale; Impact: users may get a less clear impression of craftsmanship; Screenshot refs: Estimate_desktop_1440_viewport.jpg (hero image and sign), Estimate_mobile_390_viewport.jpg (hero image and sign); Confidence: low; Missing evidence: original image assets and captures at native display scale to distinguish source quality from screenshot scaling; Source=screenshots",
+          "source": "screenshots",
+          "reported_source": "screenshots"
+        },
+        "design_freshness": {
+          "label": "Design freshness",
+          "state": "assessed",
+          "severity": "minor",
+          "evidence": "Design freshness: assessed (minor) — Observation: The desktop navigation strip uses a glossy, gradient treatment; this is a directly visible convention, but it is confined to a small area. Impact: It gives the navigation a slightly dated visual feel without materially impairing use. Screenshot refs: Home_desktop_1440_viewport.jpg, top navigation; Home_mobile_390_viewport.jpg, menu/back strip. Confidence: medium; Missing evidence: Other page screenshots and broader component comparisons; Source=screenshots | Design freshness: assessed (moderate) — Observation: The page uses prominent textured backgrounds, including a stone-block pattern and a parchment-like texture, which read as repeating bitmap/tiled treatments; this is a directly visible dated-design convention, not an inference from color or layout. Impact: The repeated decorative treatment makes the presentation feel less current and competes with the service content. Screenshot refs: Services_desktop_1440_full.jpg, lower-page stone background and service-content background; Services_mobile_390_full.jpg, page background; Confidence: medium; Missing evidence: Source inspection confirming whether the textures are repeating bitmap assets and whether this treatment appears on the other pages; Source=screenshots | Design freshness: assessed (moderate) — Observation: Textured backgrounds and glossy, dimensional wood-and-metal navigation/header treatments are visible; these are specific skeuomorphic-style conventions, not a judgment based on age or palette. Impact: The ornamental treatment can make the interface feel visually dated and compete with the portfolio content. Screenshot refs: Portfolio_desktop_1440_viewport.jpg, top navigation and hero; Portfolio_mobile_390_viewport.jpg, header and navigation; Portfolio_mobile_390_full.jpg, page background; Confidence: medium; Missing evidence: Other page groups and additional viewport evidence; Source=screenshots | Design freshness: uncertain — Observation: The screenshots show a textured background, a branded sign, and conventional navigation, but none alone establishes a dated visual convention under rubric v28; Impact: no supported dated-design impact can be assigned; Screenshot refs: Estimate_desktop_1440_viewport.jpg (hero/navigation), Estimate_desktop_1440_full.jpg (page background and form), Estimate_mobile_390_viewport.jpg (mobile header); Confidence: medium; Missing evidence: a directly observable qualifying dated treatment, or comparable equivalent components showing material typographic inconsistency; Source=screenshots Rubric safeguard: severity reduced to minor; severe requires three distinct dated-pattern families across two major areas and concrete user impact; moderate requires two distinct families across two major areas and concrete user impact.",
+          "source": "screenshots",
+          "reported_source": "screenshots"
+        },
+        "readability": {
+          "label": "Readability",
+          "state": "assessed",
+          "severity": "minor",
+          "evidence": "Readability: assessed (minor) — Observation: The mobile full-page capture shows small body copy beneath the outdoor-living image, though the visible text remains legible. Impact: Reading it may take modest extra effort on a small screen. Screenshot refs: Home_mobile_390_full.jpg, text below the outdoor-living image. Confidence: medium; Missing evidence: Higher-resolution captures or text-size measurements across the other pages; Source=screenshots | Readability: assessed (minor) — Observation: Service descriptions and labels appear small, but remain legible in the supplied captures; no substantial area is shown as practically unreadable. Impact: Reading the service copy takes extra effort, especially on mobile. Screenshot refs: Services_desktop_1440_viewport.jpg, service text below “OUR SERVICES”; Services_mobile_390_viewport.jpg, service text below the breadcrumb and image; Services_mobile_390_full.jpg, service descriptions; Confidence: medium; Missing evidence: Text-size and contrast measurements, plus evidence from the other page groups; Source=screenshots | Readability: assessed (minor) — Observation: The portfolio introduction uses small text on a textured, light background in the desktop view and appears compact on mobile. The text remains visible; no named text or control appears obscured. Impact: Reading the introduction takes extra effort, especially on the narrow mobile layout. Screenshot refs: Portfolio_desktop_1440_viewport.jpg, portfolio introduction; Portfolio_mobile_390_viewport.jpg, portfolio introduction; Confidence: medium; Missing evidence: Pixel-level or accessibility checks, and evidence from the other page groups; Source=screenshots | Readability: assessed (minor) — Observation: Form labels and supporting text appear small, though still legible in the estimate page; Impact: users may need extra effort to read form instructions and identify fields; Screenshot refs: Estimate_desktop_1440_viewport.jpg (Personal Info form), Estimate_mobile_390_viewport.jpg (introductory text and first form fields); Confidence: medium; Missing evidence: original-scale captures or accessibility measurements confirming text size and contrast; Source=screenshots",
+          "source": "screenshots",
+          "reported_source": "screenshots"
+        },
+        "layout_mobile": {
+          "label": "Layout and mobile use",
+          "state": "assessed",
+          "severity": "minor",
+          "evidence": "Layout and mobile use: assessed (none) — Observation: The 390px mobile viewport shows content reflowing within the screen, with the menu/back controls and main heading visible and no apparent horizontal clipping. Impact: No layout obstacle is evident in the supplied Home mobile views. Screenshot refs: Home_mobile_390_viewport.jpg, header and heading; Home_mobile_390_full.jpg, full-page content. Confidence: medium; Missing evidence: Other page groups and interaction testing; the audit’s mobile_overflow.status is not_assessed. Source=screenshots_and_script_audit | Layout and mobile use: assessed (none) — Observation: The mobile page reflows into a single column, with the service image and copy arranged vertically; no clipping or horizontal overflow is visible in the supplied mobile captures. Impact: No specific layout barrier is evident in these screenshots. Screenshot refs: Services_mobile_390_viewport.jpg, top navigation and first service section; Services_mobile_390_full.jpg, full-page service layout; Confidence: medium; Missing evidence: Interaction and keyboard checks, a verified tablet capture, and overflow testing beyond the visible screenshots; audit.mobile_overflow is not_assessed and cannot establish a clean result; Source=screenshots_and_script_audit | Layout and mobile use: assessed (minor) — Observation: The supplied mobile portfolio view shows a vertically arranged page with visible menu and Back controls; no clipping or horizontal overflow is apparent in the attached view. Impact: No clear layout obstruction is shown, but the screenshot does not establish control size or whether navigation works. Screenshot refs: Portfolio_mobile_390_viewport.jpg, header/navigation and introduction; Portfolio_mobile_390_full.jpg, full-page layout; Confidence: medium; Missing evidence: Direct mobile overflow/layout audit and functional or touch-target testing; Source=screenshots | Layout and mobile use: assessed (minor) — Observation: The mobile estimate page appears to reflow into a single column without visible horizontal clipping; several form controls are compact; Impact: compact controls may be harder to tap precisely; Screenshot refs: Estimate_mobile_390_viewport.jpg (header, navigation, first form fields), Estimate_mobile_390_full.jpg (full estimate form); Confidence: medium; Missing evidence: interaction-level testing and verified measurements of all control hit areas; automated mobile_overflow.status=not_assessed does not verify overflow; Source=screenshots",
+          "source": "screenshots_and_script_audit",
+          "reported_source": "screenshots_and_script_audit"
+        },
+        "broken_images": {
+          "label": "Broken images",
+          "state": "assessed",
+          "severity": "none",
+          "evidence": "Broken images: assessed (none) — Observation: No broken image is visibly apparent in the supplied Home screenshots; the audit reports broken_images.failed_image_count: 0 and reported_failed_image_count: 0. Impact: No image-loading failure is evidenced here. Screenshot refs: Home_desktop_1440_viewport.jpg, hero; Home_mobile_390_full.jpg, visible page content. Confidence: low; Missing evidence: Independent verification of the inventory and screenshots for the other page groups; the audit is automated and is not visually verified. Source=screenshots_and_script_audit | Broken images: assessed (none) — Observation: No broken-image placeholders are visible in the supplied Services screenshots; the audit reports audit.broken_images.failed_image_count: 0 and reported_failed_image_count: 0. Impact: No customer-facing missing-image failure is evidenced here. Screenshot refs: Services_desktop_1440_viewport.jpg and Services_desktop_1440_full.jpg, visible hero and service images; Services_mobile_390_viewport.jpg and Services_mobile_390_full.jpg, visible hero and service images; Confidence: medium; Missing evidence: Audit inventory details and coverage for the other page groups; the zero count is limited to the supplied audit and does not prove every asset or state was checked; Source=screenshots_and_script_audit | Broken images: uncertain — Observation: The audit’s broken_images.failed_image_count and broken_images.reported_failed_image_count are both 0; this is an inventory result, not visual confirmation. The attached portfolio captures do not establish image-load health across all pages. Impact: Any broken assets not detected in the supplied evidence remain unknown. Screenshot refs: Portfolio_desktop_1440_full.jpg, gallery; Portfolio_mobile_390_full.jpg, gallery; Confidence: low; Missing evidence: Visual inspection of all page groups and the audit’s asset-level details or failure coverage; Source=screenshots_and_script_audit | Broken images: assessed (none) — Observation: No visibly broken image is apparent; the supplied inventory reports audit.broken_images.failed_image_count=0 and reported_failed_image_count=0; Impact: no customer-facing broken-image effect is evidenced; Screenshot refs: Estimate_desktop_1440_viewport.jpg (hero), Estimate_desktop_1440_full.jpg (page), Estimate_mobile_390_viewport.jpg (hero), Estimate_mobile_390_full.jpg (page); Confidence: medium; Missing evidence: inventory coverage details and confirmation that it reflects customer-visible failures across the captured pages; Source=screenshots_and_script_audit",
+          "source": "screenshots_and_script_audit",
+          "reported_source": "screenshots_and_script_audit"
+        },
+        "interactions": {
+          "label": "Interactions",
+          "state": "not_applicable",
+          "severity": null,
+          "evidence": "Interaction behavior was not tested. Excluded from this visual score, consistent with prior scored record handling.",
+          "source": "script_audit",
+          "reported_source": "script_audit"
+        }
+      }
+    }
+  ],
+  "aggregation": {
+    "score": 18,
+    "mean": 18.333333333333332,
+    "range": 5,
+    "method": "arithmetic_mean_rounded_half_up",
+    "disagreement_triggered": false,
+    "override_applied": false,
+    "disagreement_review_required": false,
+    "selected_replicate": null,
+    "selected_score": null,
+    "evidence_supported": false,
+    "threshold_points": 30,
+    "pervasive_dated_identity": {
+      "applied": false,
+      "floor_score": 75,
+      "replicates_required": 3,
+      "replicate_confirmations_required": 2,
+      "pattern_families_required": 3,
+      "major_areas_required": 2,
+      "qualifying_replicates": [
+        1
+      ],
+      "replicates": [
+        {
+          "qualifies": true,
+          "distinct_pattern_families": [
+            "dated_branding_graphics",
+            "gradient_gloss_3d",
+            "rigid_legacy_layout"
+          ],
+          "major_areas": [
+            "footer_contact",
+            "gallery_portfolio",
+            "header_navigation",
+            "hero",
+            "services"
+          ],
+          "pattern_count": 3,
+          "area_count": 5,
+          "explicit_inventory": false
+        },
+        {
+          "qualifies": false,
+          "distinct_pattern_families": [],
+          "major_areas": [
+            "gallery_portfolio",
+            "header_navigation",
+            "hero",
+            "services"
+          ],
+          "pattern_count": 0,
+          "area_count": 4,
+          "explicit_inventory": false
+        },
+        {
+          "qualifies": false,
+          "distinct_pattern_families": [
+            "gradient_gloss_3d"
+          ],
+          "major_areas": [
+            "gallery_portfolio",
+            "header_navigation",
+            "hero",
+            "services"
+          ],
+          "pattern_count": 1,
+          "area_count": 4,
+          "explicit_inventory": false
+        }
+      ]
+    },
+    "pervasive_dated_identity_floor_applied": false
+  },
+  "formal_prior_reference": {
+    "run_number": 89,
+    "score": 70,
+    "verdict": "Medium",
+    "read_only": true
+  }
+}
+
