@@ -989,6 +989,10 @@ def main():
             "For each dated YES, cite the exact cue ID, measured property/value, named page area, and an independent dated pattern family from the observed evidence; repeated descriptions of one CSS/layout condition count once. "
             "Map dated_graphics cues to component consistency only when the evidence identifies a specific observed convention such as beveled, embossed, or skeuomorphic treatment; decorative graphics or color alone are not proof of age. "
             "When a specific structured cue is NO, do not cite that same pattern in the overall-age explanation. For example, if legacy_navigation_controls is NO, do not describe the navigation controls as dated; other independent positive dated cues may still support the factor. "
+            "A standard Arial/Helvetica/system sans-serif stack, strong red or black color, low color diversity, a flat dropdown arrow, or mobile responsiveness problems alone are not dated-style indicators; do not call them dated unless an independent named pattern is explicitly supported. "
+            "If measured design_freshness_evidence says navigation controls use CSS image backgrounds for dropdown arrows, answer legacy_navigation_controls_desktop YES and quote the exact control count and asset under Area: desktop navigation; Measurement: ... . Do not answer NO while also mentioning image-based dropdown arrows. "
+            "If a local brand/logo crop caption directly describes an illustrated sign or a tool illustration integrated with the business logo, answer the matching viewport's dated_graphics cue YES as an ornamental illustrated logo; quote the caption and crop dimensions under Area: <viewport> brand/logo; Measurement: ... . Do not infer the mobile cue from desktop evidence or vice versa. "
+            "If a dated cue is NO or NOT_VISIBLE, the holistic rationale must not claim that same convention. If the cue is YES but its evidence note lacks the exact named area, measurement, and dated visual indicator, correct the cue evidence before synthesizing the factor rationale. "
             "Reconcile that inventory explicitly with design_freshness_justification. Do not say no dated design is established while retaining dated YES answers without explaining each cue. "
             "Do not claim a dated identity when structured cues do not support it. If structured answers and narrative cannot be reconciled, set design_freshness_reconciliation.status to structured_narrative_conflict and preserve uncertainty. "
             "Modern hierarchy, consistent components, or neutral colors do not automatically negate a separately evidenced dated pattern in another area. "
@@ -2101,13 +2105,13 @@ def main():
         "interactions":bool(interaction_functional_audit.get("outcomes")
                             or interaction_functional_audit.get("outcome_classification")),
     }
+    maximum_additional_replicates = 0 if args.diagnostic_only else args.replicates
     quality_gate=build_replicate_quality_gate(
         replicates,baseline_count=args.replicates,
-        retry_evidence_available=retry_evidence_available)
-    retry_focus_factors=list(quality_gate.get("retry_focus_factors") or [])
-    if retry_focus_factors and not args.diagnostic_only:
-        # Make the extra assessment factor-focused. It can fill a single missing
-        # interpretation only where the packet already contains relevant evidence.
+        retry_evidence_available=retry_evidence_available,
+        maximum_additional_replicates=maximum_additional_replicates)
+    while quality_gate.get("retry_queued") and not args.diagnostic_only:
+        retry_focus_factors=list(quality_gate.get("retry_focus_factors") or [])
         adapter.CURRENT_PACKET["conditional_retry_focus_factors"]=retry_focus_factors
         adapter.CURRENT_EVIDENCE_TEXT=json.dumps(adapter.CURRENT_PACKET,ensure_ascii=False,separators=(",",":"))
         retry_number=len(replicates)+1
@@ -2149,27 +2153,42 @@ def main():
             **interaction_model_assessment,
             "functional_evidence":interaction_outcome_classification,
             "evidence_mode":"ocr_dom_cv_text_only"}
+        retry_cue_answers=response.get("cue_answers") or {}
+        retry_cue_evidence=response.get("cue_evidence") or {}
+        scaled_mobile_layout=bool((packet.get("mobile_layout_geometry") or {}).get("desktop_width_scaled_to_mobile"))
+        retry_design_evidence, removed_retry_design_claims=guard_unmeasured_mobile_scaling_claims(
+            factor_assessments.get("design_freshness",{}).get("evidence",""),scaled_mobile_layout)
+        if removed_retry_design_claims and "design_freshness" in factor_assessments:
+            factor_assessments["design_freshness"]["evidence"]=retry_design_evidence
+        if isinstance(retry_cue_evidence,dict) and not scaled_mobile_layout:
+            for cue_id,evidence_text in list(retry_cue_evidence.items()):
+                retry_cue_evidence[cue_id]=guard_unmeasured_mobile_scaling_claims(evidence_text,False)[0]
+        retry_justification=guard_unmeasured_mobile_scaling_claims(
+            response.get("design_freshness_justification") or "",scaled_mobile_layout)[0]
         retry_item={
             "replicate_status":"synthesis_validation_failed" if retry_pipeline_error else "completed",
             "pipeline_validation_error":retry_pipeline_error,
             "replicate":retry_number,"replicate_type":"conditional_quality_retry",
             "retry_focus_factors":retry_focus_factors,"model":response.get("model"),
-            "usage":response.get("usage") or {},"cue_answers":response.get("cue_answers") or {},
-            "cue_evidence":response.get("cue_evidence") or {},
-            "design_freshness_justification":response.get("design_freshness_justification") or "",
+            "usage":response.get("usage") or {},"cue_answers":retry_cue_answers,
+            "cue_evidence":retry_cue_evidence,
+            "design_freshness_justification":retry_justification,
             "factors":factor_assessments,"factor_severities":response.get("factor_severities") or {},
             "evidence_delivery_audit":response.get("evidence_delivery_audit"),
             "hero_evidence_validation":response.get("hero_evidence_validation"),
             "evidence_mode":"ocr_dom_cv_text_only","image_payloads_sent_to_nim":False,
         }
-        retry_evidence_gate_results=apply_evidence_gates([retry_item],derived_signals,interaction_evidence)
+        apply_evidence_gates([retry_item],derived_signals,interaction_evidence)
         replicates.append(retry_item)
         write_json(diagnostics_dir/("replicate-"+str(retry_number)+".json"),retry_item)
         quality_gate=build_replicate_quality_gate(
             replicates,baseline_count=args.replicates,retry_attempted=True,
-            retry_evidence_available=retry_evidence_available)
+            retry_evidence_available=retry_evidence_available,
+            maximum_additional_replicates=maximum_additional_replicates)
         print(json.dumps({"event":"conditional_quality_retry_complete","replicate":retry_number,
-            "focus_factors":retry_focus_factors,"image_payloads_sent":False}),flush=True)
+            "focus_factors":retry_focus_factors,
+            "complete_baseline_count":len(quality_gate.get("selected_baseline_replicate_ids") or []),
+            "retry_queued":quality_gate.get("retry_queued"),"image_payloads_sent":False}),flush=True)
 
     # Persist one independently addressable diagnostic artifact per model
     # replicate. These files are intentionally separate from replicate scoring

@@ -18,7 +18,7 @@ on:
         required: false
         type: string
       replicates:
-        description: Baselines; scored runs use 3 and may add one conditional replacement (1 is diagnostic only)
+        description: Baselines; scored runs use 3 and may add up to 3 whole-replicate replacements until 3 complete baselines or the cap (1 is diagnostic only)
         required: true
         default: "3"
         type: choice

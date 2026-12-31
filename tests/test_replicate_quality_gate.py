@@ -71,17 +71,23 @@ class ReplicateQualityGateTests(unittest.TestCase):
         self.assertEqual(aggregate["factor_means"]["readability"]["severity_index_mean"], 0.5)
 
     def test_retry_result_is_reflected_in_gate_status(self):
-        rows = [rep(1, {"hero_imagery": assessed("moderate")}),
-                rep(2, {"hero_imagery": uncertain()}),
-                rep(3, {"hero_imagery": assessed("minor")}),
+        core = {"hero_imagery": assessed("moderate"),
+                "design_freshness": assessed("minor"),
+                "readability": assessed("minor"),
+                "layout_mobile": assessed("moderate"),
+                "broken_images": assessed("none")}
+        incomplete = dict(core)
+        incomplete["hero_imagery"] = uncertain()
+        rows = [rep(1, dict(core)), rep(2, incomplete), rep(3, dict(core)),
                 {"replicate": 4, "retry_focus_factors": ["hero_imagery"],
-                 "factors": {"hero_imagery": assessed("moderate")}}]
+                 "factors": dict(core)}]
         gate = build_replicate_quality_gate(rows, retry_attempted=True,
                                             retry_evidence_available={"hero_imagery": True})
         self.assertEqual(gate["factor_diagnostics"]["hero_imagery"]["status"], "retry_resolved")
-        self.assertEqual(gate["retry_focus_factors"], ["hero_imagery"])
+        self.assertEqual(gate["replacement_replicate_ids"], [4])
+        self.assertFalse(gate["retry_queued"])
 
-    def test_fourth_retry_only_contributes_to_flagged_factor(self):
+    def test_extra_complete_replicate_is_ignored_when_baselines_are_already_complete(self):
         rows = [
             rep(1, {"design_freshness": assessed("none"), "readability": assessed("minor")}),
             rep(2, {"design_freshness": assessed("minor"), "readability": assessed("minor")}),
@@ -89,8 +95,9 @@ class ReplicateQualityGateTests(unittest.TestCase):
             rep(4, {"design_freshness": assessed("moderate"), "readability": assessed("severe")}),
         ]
         aggregate = aggregate_factor_replicates(rows, retry_focus_factors=["design_freshness"])
-        self.assertEqual(aggregate["factors"]["design_freshness"]["replicate_aggregation"]["valid_replicates"], [1, 2, 3, 4])
+        self.assertEqual(aggregate["factors"]["design_freshness"]["replicate_aggregation"]["valid_replicates"], [1, 2, 3])
         self.assertEqual(aggregate["factors"]["readability"]["replicate_aggregation"]["valid_replicates"], [1, 2, 3])
+        self.assertEqual(aggregate["replicates_included"], [1, 2, 3])
 
     def test_factorwise_complete_means_do_not_replace_three_complete_replicates(self):
         from replicate_quality_gate import finalize_replicate_quality_gate
@@ -182,6 +189,55 @@ class ReplicateQualityGateTests(unittest.TestCase):
         self.assertEqual(aggregate_coverage["replaced_incomplete_replicate_ids"], [3])
         self.assertEqual(aggregate_coverage["replacement_replicate_ids"], [4])
         self.assertTrue(result["evidence_completeness"]["scoring_eligible"])
+
+    def test_two_incomplete_baselines_queue_retries_until_three_complete_are_selected(self):
+        from replicate_quality_gate import finalize_replicate_quality_gate
+        core = {
+            "hero_imagery": assessed("none"),
+            "design_freshness": assessed("moderate"),
+            "readability": assessed("minor"),
+            "layout_mobile": assessed("moderate"),
+            "broken_images": assessed("none"),
+        }
+        first = dict(core)
+        first["design_freshness"] = uncertain()
+        second = dict(core)
+        second["design_freshness"] = uncertain()
+        rows = [rep(1, first), rep(2, second), rep(3, dict(core))]
+        available = {name: True for name in core}
+
+        gate = build_replicate_quality_gate(rows, retry_evidence_available=available)
+        self.assertTrue(gate["retry_queued"])
+        self.assertEqual(gate["retry_focus_factors"], ["design_freshness"])
+        self.assertEqual(gate["maximum_additional_replicates"], 3)
+
+        rows.extend([
+            {"replicate": 4, "replicate_type": "conditional_quality_retry", "factors": dict(core)},
+            {"replicate": 5, "replicate_type": "conditional_quality_retry", "factors": dict(core)},
+        ])
+        aggregate = aggregate_factor_replicates(rows)
+        final_gate = build_replicate_quality_gate(
+            rows, retry_attempted=True, retry_evidence_available=available)
+        result = finalize_replicate_quality_gate(final_gate, aggregate)
+        coverage = result["evidence_completeness"]["whole_replicate_completeness"]
+        self.assertEqual(aggregate["replicates_included"], [3, 4, 5])
+        self.assertEqual(coverage["replaced_incomplete_replicate_ids"], [1, 2])
+        self.assertEqual(coverage["complete_baseline_replicate_count"], 3)
+        self.assertTrue(result["evidence_completeness"]["scoring_eligible"])
+        self.assertFalse(final_gate["retry_queued"])
+
+    def test_retry_cap_records_unresolved_gap_without_counting_partial_retries(self):
+        rows = [rep(i, {"design_freshness": uncertain()}) for i in range(1, 4)]
+        rows.extend({"replicate": i, "replicate_type": "conditional_quality_retry",
+                     "factors": {"design_freshness": assessed("moderate")}}
+                    for i in range(4, 7))
+        gate = build_replicate_quality_gate(
+            rows, retry_attempted=True,
+            retry_evidence_available={"design_freshness": True},
+            maximum_additional_replicates=3)
+        self.assertFalse(gate["retry_queued"])
+        self.assertEqual(gate["additional_replicates_used"], 3)
+        self.assertEqual(gate["factor_diagnostics"]["design_freshness"]["status"], "retry_limit_reached")
 
     def test_optional_gaps_do_not_make_required_evidence_incomplete(self):
         from replicate_quality_gate import finalize_replicate_quality_gate

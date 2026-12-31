@@ -43,47 +43,57 @@ def _valid(factor):
 
 
 def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=False,
-                                retry_evidence_available=None):
-    """Identify one-replicate assessment gaps that a focused retry can address.
-
-    A retry is not triggered by severity disagreement alone. It is eligible only
-    when exactly one baseline replicate lacks a factor result AND supporting
-    factor evidence is available to re-evaluate. Repeated gaps are systematic.
-    """
+                                retry_evidence_available=None,
+                                maximum_additional_replicates=None):
+    """Queue whole-replicate replacements until the baseline is complete or capped."""
+    attempts = list(replicates)
     retry_evidence_available = retry_evidence_available or {}
-    baseline, replaced_replicates, replacement_used = _select_complete_baseline(replicates, baseline_count)
-    retry_items = [item for item in list(replicates[baseline_count:]) if item not in baseline] if retry_attempted else []
-    prior_retry_focus = set((retry_items[0].get("retry_focus_factors") or [])) if retry_items else set()
-    names = sorted({name for item in baseline for name in _factor_map(item)})
+    maximum_additional_replicates = (
+        baseline_count if maximum_additional_replicates is None
+        else max(0, int(maximum_additional_replicates))
+    )
+    baseline, replaced_replicates, replacement_used = _select_complete_baseline(attempts, baseline_count)
+    original = attempts[:baseline_count]
+    retry_items = attempts[baseline_count:]
+    retries_used = len(retry_items)
+    complete_retry_items = [item for item in retry_items if _complete_required_replicate(item)]
+    whole_baseline_complete = (
+        len(baseline) >= baseline_count
+        and all(_complete_required_replicate(item) for item in baseline)
+    )
+    names = sorted({name for item in original for name in _factor_map(item)}
+                   | set(REQUIRED_FACTORS) | set(OPTIONAL_FACTORS))
     diagnostics = {}
     retry_focus = []
     for name in names:
-        entries = [(item.get("replicate"), _factor_map(item).get(name)) for item in baseline]
+        entries = [(item.get("replicate"), _factor_map(item).get(name)) for item in original]
         valid = [(rid, factor) for rid, factor in entries if _valid(factor)]
         missing = len(entries) - len(valid)
         values = [SEVERITY_ORDER[str(factor.get("severity")).casefold()]
                   for _, factor in valid if factor.get("state") == "assessed"]
         spread = max(values) - min(values) if len(values) >= 2 else 0
-        reasons = []
         evidence_available = bool(retry_evidence_available.get(name))
-        if missing == 1 and len(valid) >= 2 and evidence_available:
-            reasons.append("one_replicate_missing_result_with_supporting_evidence")
-        if reasons and not retry_attempted and baseline_count >= 3:
-            retry_focus.append(name)
-        retry_factor = _factor_map(retry_items[0]).get(name) if retry_items and name in prior_retry_focus else None
-        retry_valid = _valid(retry_factor)
-        final_valid_count = len(valid) + (1 if retry_valid else 0)
-        final_values = values + ([SEVERITY_ORDER[str(retry_factor.get("severity")).casefold()]
-                                  for _ in [0] if retry_factor.get("state") == "assessed"] if retry_valid else [])
+        retry_valid_items = [item for item in complete_retry_items
+                             if _valid(_factor_map(item).get(name))]
+        retry_values = [SEVERITY_ORDER[str((_factor_map(item).get(name) or {}).get("severity")).casefold()]
+                        for item in retry_valid_items
+                        if (_factor_map(item).get(name) or {}).get("state") == "assessed"]
+        final_values = values + retry_values
+        final_valid_count = min(baseline_count, len(valid) + len(retry_valid_items))
         final_spread = max(final_values) - min(final_values) if len(final_values) >= 2 else 0
-        if missing >= 2:
-            status = "systematic_evidence_gap"
-        elif reasons and retry_attempted and final_valid_count >= baseline_count and final_spread <= 1:
-            status = "retry_resolved"
-        elif reasons and retry_attempted:
-            status = "retry_completed_variation_persists" if final_valid_count >= baseline_count else "retry_did_not_resolve_gap"
-        elif reasons:
+        reasons = []
+        if missing and evidence_available and not whole_baseline_complete and name in REQUIRED_FACTORS:
+            reasons.append("required_factor_missing_with_supporting_capture_evidence")
+            if retries_used < maximum_additional_replicates:
+                retry_focus.append(name)
+        if missing and retries_used and final_valid_count >= baseline_count:
+            status = "retry_completed_variation_persists" if final_spread > 1 else "retry_resolved"
+        elif missing and evidence_available and retries_used < maximum_additional_replicates and not whole_baseline_complete:
             status = "retry_queued"
+        elif missing and retries_used >= maximum_additional_replicates and maximum_additional_replicates:
+            status = "retry_limit_reached"
+        elif missing >= 2:
+            status = "systematic_evidence_gap"
         elif missing:
             status = "insufficient_replicate_evidence"
         elif spread:
@@ -97,54 +107,47 @@ def build_replicate_quality_gate(replicates, baseline_count=3, retry_attempted=F
             "missing_replicates": missing,
             "severity_values": [factor.get("severity") for _, factor in valid],
             "severity_spread_levels": spread,
-            "retry_replicate_valid": retry_valid if name in prior_retry_focus else None,
+            "complete_retry_replicate_ids": [item.get("replicate") for item in retry_valid_items],
             "final_valid_replicates": final_valid_count,
             "final_severity_spread_levels": final_spread,
             "retry_reasons": reasons,
-            "retry_attempted": bool(retry_attempted and name in prior_retry_focus),
+            "retry_attempted": bool(retries_used),
         }
     return {
-        "version": "replicate-quality-gate-v1",
+        "version": "replicate-quality-gate-v2",
         "baseline_replicates": len(baseline),
         "selected_baseline_replicate_ids": [item.get("replicate") for item in baseline],
         "replaced_incomplete_replicate_ids": replaced_replicates,
-        "replacement_replicate_ids": [item.get("replicate") for item in baseline if item.get("replicate") not in [r.get("replicate") for r in replicates[:baseline_count]]],
+        "replacement_replicate_ids": [item.get("replicate") for item in baseline if item.get("replicate") not in [r.get("replicate") for r in attempts[:baseline_count]]],
         "replacement_used": replacement_used,
-        "maximum_additional_replicates": 1,
-        "retry_attempted": bool(retry_attempted),
-        "retry_focus_factors": sorted(prior_retry_focus) if retry_attempted else retry_focus,
-        "retry_queued": bool(retry_focus and not retry_attempted),
+        "maximum_additional_replicates": maximum_additional_replicates,
+        "additional_replicates_used": retries_used,
+        "retry_attempted": bool(retry_attempted or retries_used),
+        "retry_focus_factors": sorted(retry_focus),
+        "retry_queued": bool(retry_focus and retries_used < maximum_additional_replicates),
         "retry_evidence_available_factors": sorted(
             name for name, available in retry_evidence_available.items() if available
         ),
         "factor_diagnostics": diagnostics,
         "policy": {
             "normal_variation": "A severity spread of zero or one ordered level is accepted without retry.",
-            "retry_trigger": "Queue one additional assessment when a required baseline factor is missing from exactly one replicate and supporting evidence exists; a retry replaces that slot only if it independently passes all required-factor evidence gates.",
+            "retry_trigger": "Queue a whole independent replicate when any required baseline factor is missing and the capture contains supporting evidence; continue until the requested number of complete replicates is selected or the retry cap is reached.",
             "no_retry_for_variation": "Severity spread alone never triggers a retry; do not repeat the same evidence packet merely to average disagreement.",
-            "systematic_gap": "If two or more baseline replicates lack the same factor evidence, or supporting evidence is unavailable, do not retry; record the evidence gap.",
-            "retry_limit": "At most one additional assessment per site run.",
-            "score_gate": "Scoring requires the requested number of complete independently eligible replicates. A fully valid additional replicate may replace an incomplete baseline attempt; partial factor-only retries cannot replace a replicate.",
+            "systematic_gap": "A gap is unresolved after the bounded retry budget is exhausted or supporting capture evidence is unavailable.",
+            "retry_limit": "At most maximum_additional_replicates additional whole-replicate attempts; default is the requested baseline count.",
+            "score_gate": "Scoring requires the requested number of complete independently eligible replicates. Each complete retry can replace one incomplete baseline; incomplete retries remain audit-only.",
         },
     }
 
 
 def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factors=None):
-    """Average ordered factor severities; retain raw replicate evidence unchanged.
-
-    The optional fourth assessment contributes only to factors that triggered the
-    retry. Ties round toward the more severe category to avoid optimistic rounding.
-    """
-    retry_focus = set(retry_focus_factors or [])
+    """Average only selected complete replicates; retries never add partial factor means."""
     baseline, replaced_replicates, replacement_used = _select_complete_baseline(replicates, baseline_count)
-    retry_items = [item for item in list(replicates[baseline_count:]) if item not in baseline]
     names = sorted({name for item in replicates for name in _factor_map(item)})
     factors = {}
     means = {}
     for name in names:
         selected = list(baseline)
-        if name in retry_focus:
-            selected += retry_items[:1]
         observations = [(item.get("replicate"), _factor_map(item).get(name)) for item in selected]
         valid = [(rid, factor) for rid, factor in observations if _valid(factor)]
         assessed = [(rid, factor) for rid, factor in valid if factor.get("state") == "assessed"]
@@ -243,6 +246,7 @@ def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factor
             "selected_baseline_replicate_ids": [item.get("replicate") for item in baseline],
             "replaced_incomplete_replicate_ids": [rid for rid in original_ids if rid not in [item.get("replicate") for item in baseline]],
             "replacement_replicate_ids": replacement_ids,
+            "retry_replicates_used_as_whole_replacements": replacement_ids,
             "required_complete_baseline_replicates": baseline_count,
             "complete_replicate_ids": complete_ids,
             "replicates": baseline_coverage,
@@ -259,7 +263,7 @@ def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factor
             for item in baseline if str(item.get("design_freshness_justification") or "").strip()
         )[:4000],
         "replicates_included": [item.get("replicate") for item in baseline],
-        "retry_replicates_included_for": sorted(retry_focus),
+        "retry_replicates_included_for": [],
         "evidence_mode": "ocr_dom_cv_text_only",
         "image_payloads_sent_to_nim": False,
     }
@@ -287,7 +291,7 @@ def finalize_replicate_quality_gate(quality_gate, aggregate_record):
                 (quality_gate.get("factor_diagnostics") or {}).values()]
     persistent = any(status in {
         "systematic_evidence_gap", "retry_did_not_resolve_gap",
-        "retry_completed_variation_persists",
+        "retry_completed_variation_persists", "retry_limit_reached",
     } for status in statuses)
     replicate_coverage = aggregate_record.get("replicate_coverage") or {}
     complete_replicates = int(replicate_coverage.get("complete_baseline_replicate_count") or 0)
@@ -317,6 +321,9 @@ def finalize_replicate_quality_gate(quality_gate, aggregate_record):
             "complete_baseline_replicate_count": complete_replicates,
             "required_complete_baseline_replicates": required_replicates,
             "complete_replicate_ids": replicate_coverage.get("complete_replicate_ids", []),
+            "selected_baseline_replicate_ids": replicate_coverage.get("selected_baseline_replicate_ids", []),
+            "replaced_incomplete_replicate_ids": replicate_coverage.get("replaced_incomplete_replicate_ids", []),
+            "replacement_replicate_ids": replicate_coverage.get("replacement_replicate_ids", []),
             "replicates": replicate_coverage.get("replicates", []),
             "conditional_retry_counts_as_baseline": bool(replicate_coverage.get("replacement_replicate_ids")),
         },

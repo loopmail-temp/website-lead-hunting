@@ -927,6 +927,15 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(result["status"], "contradictory")
         self.assertIn("legacy_navigation_controls_desktop", result["specific_conflicting_cues"])
 
+    def test_negated_dated_navigation_pattern_agrees_with_negative_cue(self):
+        from evidence_aware_scoring import _design_narrative_consistency
+        result = _design_narrative_consistency({
+            "legacy_navigation_controls_desktop": "no",
+            "legacy_color_surface_desktop": "yes",
+        }, "The color surface uses a dated saturated palette. Navigation controls use flat dropdown arrows rather than dated button styles.")
+        self.assertEqual(result["status"], "consistent_or_unresolved")
+        self.assertEqual(result["specific_conflicting_cues"], [])
+
 
     def test_repeated_descriptions_of_one_navigation_defect_count_as_one_family(self):
         cues = {

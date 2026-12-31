@@ -250,6 +250,17 @@ def _design_narrative_consistency(cue_answers, justification):
         "dated_graphics": r"\b(graphics|beveled|embossed|badges?|textures?|logos?)\b",
     }
     clauses = re.split(r"[.;\n]+", text)
+
+    def affirms_dated_pattern(clause):
+        dated_pattern = re.compile(
+            r"\b(dated|legacy|outdated|old-fashioned|skeuomorphic|beveled|embossed|image-sliced)\b")
+        for match in dated_pattern.finditer(clause):
+            prefix = clause[max(0, match.start() - 72):match.start()]
+            if re.search(r"\b(?:rather\s+than|instead\s+of|not|no|without)\b[^,;.!?]*$", prefix):
+                continue
+            return True
+        return False
+
     for cue_id in dated_no:
         if cue_id.startswith("overall_visual_age_") and affirms_dated:
             specific_conflicts.append(cue_id)
@@ -261,9 +272,7 @@ def _design_narrative_consistency(cue_answers, justification):
         pattern = next((value for prefix, value in negative_patterns.items()
                         if cue_id.startswith(prefix)), None)
         if pattern and any(
-                re.search(pattern, clause) and re.search(
-                    r"\b(dated|legacy|outdated|old-fashioned|skeuomorphic|beveled|embossed|image-sliced)\b",
-                    clause)
+                re.search(pattern, clause) and affirms_dated_pattern(clause)
                 for clause in clauses):
             specific_conflicts.append(cue_id)
     conflict = bool((dated_yes and denies_dated)
