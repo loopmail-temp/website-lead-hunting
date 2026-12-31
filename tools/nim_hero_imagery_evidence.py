@@ -45,7 +45,9 @@ class LocalBlipCaptioner:
             from transformers import BlipForConditionalGeneration, BlipProcessor
         except Exception as exc:
             raise CaptionerStageError("dependency_import", exc) from exc
-        torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
+        # Keep local CPU captioning predictable on WSL and GitHub runners.
+        # Captioning stays sequential; a single Torch worker avoids bursty CPU use.
+        torch.set_num_threads(1)
         try:
             self.processor = BlipProcessor.from_pretrained(model_id)
         except Exception as exc:

@@ -189,6 +189,9 @@ jobs:
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           NVIDIA_NIM_MODEL: ${{ steps.target.outputs.nim_model || inputs.nim_model || 'nvidia/nemotron-3-ultra-550b-a55b' }}
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
           SITE_URL: ${{ steps.target.outputs.url || inputs.url || 'https://www.allproseptic.com/' }}
           BUSINESS_NAME: ${{ steps.target.outputs.business || inputs.business || 'All Pro Septic' }}
           SITE_LOCATION: ${{ inputs.location || '' }}

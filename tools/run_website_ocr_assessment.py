@@ -523,7 +523,7 @@ def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
         raise RuntimeError("Text-only transport invariant violated.")
     headers={"Authorization":"Bearer "+api_key,"Content-Type":"application/json","Accept":"application/json"}
     last_error=None
-    for attempt in range(4):
+    for attempt in range(6):
         entry={"request_number":len(REQUEST_LOG)+1,"attempt":attempt+1,"request_bytes":len(wire),
                "image_payloads_sent":False,"content_type":"plain_text_string","started_at":now()}
         req=Request("https://integrate.api.nvidia.com/v1/chat/completions",data=wire,headers=headers,method="POST")
@@ -545,24 +545,24 @@ def text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None):
             return payload,content
         except HTTPError as exc:
             retryable=exc.code in {429,500,502,503,504}
-            entry.update({"status":"retrying" if retryable and attempt<3 else "failed",
+            entry.update({"status":"retrying" if retryable and attempt<5 else "failed",
                           "http_status":exc.code,"error":"HTTPError"})
             REQUEST_LOG.append(entry)
             last_error=RuntimeError("NVIDIA NIM text-only request returned HTTP "+str(exc.code)+"; response body suppressed.")
-            if not retryable or attempt==3: raise last_error from None
+            if not retryable or attempt==5: raise last_error from None
             try: retry_after=int(str(exc.headers.get("Retry-After") or "0").strip())
             except (ValueError,AttributeError): retry_after=0
-            delay=max(retry_after,min(8*(2**attempt),32))
+            delay=max(retry_after,min(8*(2**attempt),60))
             print(json.dumps({"event":"text_only_nim_retry","http_status":exc.code,
                 "attempt":attempt+1,"next_attempt":attempt+2,"delay_seconds":delay,
                 "image_payloads_sent":False}),flush=True)
             time.sleep(delay)
         except (URLError,TimeoutError) as exc:
-            entry.update({"status":"retrying" if attempt<3 else "failed","error":type(exc).__name__})
+            entry.update({"status":"retrying" if attempt<5 else "failed","error":type(exc).__name__})
             REQUEST_LOG.append(entry)
             last_error=RuntimeError("NVIDIA NIM text-only request failed ("+type(exc).__name__+").")
-            if attempt==3: raise last_error from None
-            delay=min(8*(2**attempt),32)
+            if attempt==5: raise last_error from None
+            delay=min(8*(2**attempt),60)
             print(json.dumps({"event":"text_only_nim_retry","error":type(exc).__name__,
                 "attempt":attempt+1,"next_attempt":attempt+2,"delay_seconds":delay,
                 "image_payloads_sent":False}),flush=True)

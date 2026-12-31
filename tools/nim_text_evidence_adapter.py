@@ -1712,7 +1712,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                       "image_count": len(image_names), "multimodal": bool(image_names)}), flush=True)
     payload = None
     last_error = None
-    for attempt in range(4):
+    for attempt in range(6):
         try:
             with urlopen(req, timeout=180) as response:
                 payload = json.loads(response.read().decode("utf-8", errors="replace"))
@@ -1728,8 +1728,8 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
         except HTTPError as exc:
             retryable = exc.code in {429, 500, 502, 503, 504}
             retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
-            if retryable and attempt < 3:
-                delay = min(int(retry_after), 45) if retry_after.isdigit() else min(8 * (2 ** attempt), 32)
+            if retryable and attempt < 5:
+                delay = min(int(retry_after), 60) if retry_after.isdigit() else min(8 * (2 ** attempt), 60)
                 print(json.dumps({"event": "nim_text_only_retry", "http_status": exc.code,
                                   "attempt": attempt + 1, "next_attempt": attempt + 2,
                                   "delay_seconds": delay, "image_count": len(image_names)}), flush=True)
@@ -1746,8 +1746,8 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                 f"{diagnostic.get('provider_error_code', 'unknown')}."
             ) from None
         except (TimeoutError, URLError) as exc:
-            if attempt < 3:
-                delay = min(8 * (2 ** attempt), 32)
+            if attempt < 5:
+                delay = min(8 * (2 ** attempt), 60)
                 print(json.dumps({"event": "nim_text_only_retry", "error": type(exc).__name__,
                                   "attempt": attempt + 1, "next_attempt": attempt + 2,
                                   "delay_seconds": delay, "image_count": len(image_names)}), flush=True)
@@ -3083,7 +3083,7 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                       "image_count": len(image_names), "multimodal": bool(image_names)}), flush=True)
     payload = None
     last_error = None
-    for attempt in range(4):
+    for attempt in range(6):
         try:
             with urlopen(req, timeout=180) as response:
                 payload = json.loads(response.read().decode("utf-8", errors="replace"))
@@ -3099,8 +3099,8 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
         except HTTPError as exc:
             retryable = exc.code in {429, 500, 502, 503, 504}
             retry_after = str(exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
-            if retryable and attempt < 3:
-                delay = min(int(retry_after), 45) if retry_after.isdigit() else min(8 * (2 ** attempt), 32)
+            if retryable and attempt < 5:
+                delay = min(int(retry_after), 60) if retry_after.isdigit() else min(8 * (2 ** attempt), 60)
                 print(json.dumps({"event": "nim_text_only_retry", "http_status": exc.code,
                                   "attempt": attempt + 1, "next_attempt": attempt + 2,
                                   "delay_seconds": delay, "image_count": len(image_names)}), flush=True)
@@ -3117,8 +3117,8 @@ def _post_text(api_key: str, prompt: str, max_tokens: int = 8192,
                 f"{diagnostic.get('provider_error_code', 'unknown')}."
             ) from None
         except (TimeoutError, URLError) as exc:
-            if attempt < 3:
-                delay = min(8 * (2 ** attempt), 32)
+            if attempt < 5:
+                delay = min(8 * (2 ** attempt), 60)
                 print(json.dumps({"event": "nim_text_only_retry", "error": type(exc).__name__,
                                   "attempt": attempt + 1, "next_attempt": attempt + 2,
                                   "delay_seconds": delay, "image_count": len(image_names)}), flush=True)
