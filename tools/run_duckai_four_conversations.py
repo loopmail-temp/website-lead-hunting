@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Four isolated Duck.ai conversations, four screenshots each, one aggregate."""
+"""One isolated Duck.ai conversation per page, four screenshots each, one aggregate."""
 import argparse,json,subprocess,sys
 from pathlib import Path
 
@@ -14,14 +14,14 @@ def main():
  a=p.parse_args(); root=Path(a.output_dir); ctx=load(a.context_file)
  groups={}
  for s in ctx.get("screenshots",[]): groups.setdefault(s["page"],[]).append(s)
- if len(groups)!=4 or any(len(v)!=4 for v in groups.values()): raise SystemExit("Expected four page groups with four screenshots each.")
+ if len(groups)!=6 or any(len(v)!=4 for v in groups.values()): raise SystemExit("Expected six page groups with four screenshots each.")
  allresp=[]; allatt=[]; metas=[]; nets=[]
  for page,items in groups.items():
-  key=page.lower(); names={x["filename"] for x in items}
+  key=page.lower().replace(" ","_"); names={x["filename"] for x in items}
   gd=root/"conversations"/key; gd.mkdir(parents=True,exist_ok=True)
   gc=dict(ctx); gc["screenshots"]=items; gc["upload_images"]=[x for x in ctx.get("upload_images",[]) if x.get("filename") in names]
   if len(gc["upload_images"])!=4: raise SystemExit(f"{page}: image context mismatch.")
-  gc["capture_limitations"]=list(ctx.get("capture_limitations",[]))+[f"Only the four {page} screenshots are attached in this independent conversation; the other three page groups are evaluated in separate isolated conversations."]
+  gc["capture_limitations"]=list(ctx.get("capture_limitations",[]))+[f"Only the four {page} screenshots are attached in this independent conversation; the other five page groups are evaluated in separate isolated conversations."]
   cp=gd/"context.json"; dump(cp,gc)
   out=gd/"response.md"; mp=gd/"metadata.json"; net=gd/"network.log"
   cmd=[sys.executable,a.runner,"--stage-name",f"creative_stone_{key}","--input-file",a.input_file,"--instructions-file",a.instructions_file,"--context-file",str(cp),"--output-file",str(out),"--metadata-output-file",str(mp),"--success-screenshot",str(gd/"response.png"),"--error-screenshot",str(gd/"error.png"),"--network-log","--network-log-file",str(net),"--user-data-dir",str(gd/"fresh-guest-profile"),"--no-response-followup","--wait-seconds","180","--timeout-ms","240000","--post-response-wait-seconds","3","--response-settle-seconds","3","--max-settle-wait-seconds","45","--chunks","3","--chunk-mode","rubric_then_evidence"]
@@ -38,7 +38,7 @@ def main():
   metas.append({"page_group":page,"conversation_key":cid,"status":"completed","image_count":4,"images":sorted(names),"fresh_browser_profile":True,"thread_reused":False,"rubric_version":"v28","response_file":str(out),"metadata_file":str(mp)})
   if net.is_file(): nets.append(f"\n===== {page} isolated conversation =====\n"+net.read_text(encoding="utf-8",errors="replace"))
  (root/"response.md").write_text("\n\n".join(allresp)+"\n",encoding="utf-8")
- dump(root/"metadata.json",{"provider":"Duck.ai","conversation_groups":metas,"image_attachments":allatt,"conversation_count":4,"image_count":len(allatt),"all_conversations_isolated":len({x["conversation_key"] for x in metas})==4,"rubric_version":"v28"})
+ dump(root/"metadata.json",{"provider":"Duck.ai","conversation_groups":metas,"image_attachments":allatt,"conversation_count":6,"image_count":len(allatt),"all_conversations_isolated":len({x["conversation_key"] for x in metas})==6,"rubric_version":"v28"})
  (root/"duckai"/"network.log").parent.mkdir(parents=True,exist_ok=True)
  (root/"duckai"/"network.log").write_text("\n".join(nets),encoding="utf-8")
  print(json.dumps({"conversations":len(metas),"images":len(allatt),"groups":metas},indent=2))

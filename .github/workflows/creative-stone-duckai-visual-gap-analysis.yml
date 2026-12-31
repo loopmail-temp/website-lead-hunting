@@ -48,7 +48,7 @@ jobs:
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m playwright install chromium
 
-      - name: Capture fresh four-page desktop and mobile evidence
+      - name: Capture fresh six-page desktop and mobile evidence
         run: python tools/creative_stone_visual_inspection.py
 
       - name: Validate DuckAI orchestration and evaluator Python syntax
@@ -72,8 +72,8 @@ jobs:
         shell: bash
         run: |
           image_count=$(find "$OUTPUT_DIR/images" -maxdepth 1 -type f -name '*.jpg' | wc -l)
-          if [[ "$image_count" -ne 16 ]]; then
-            echo "Expected 16 screenshots; found $image_count." >&2
+          if [[ "$image_count" -ne 24 ]]; then
+            echo "Expected 24 screenshots; found $image_count." >&2
             exit 1
           fi
           for replicate in 1 2 3; do

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from PIL import Image
 
-PAGES = (("Home", "home"), ("Services", "services"), ("Portfolio", "portfolio"), ("Estimate", "estimate"))
+PAGES = (("Home", "home"), ("About Us", "about_us"), ("Services", "services"), ("Portfolio", "portfolio"), ("Reviews", "reviews"), ("Estimate", "estimate"))
 VIEWPORTS = ("desktop_1440", "mobile_390")
 CAPTURES = ("viewport", "full_page")
 FACTORS = (
@@ -74,8 +74,8 @@ def prepare(args: argparse.Namespace) -> int:
                 raise SystemExit(f"Missing successful capture: {page}/{viewport}")
             for capture in CAPTURES:
                 suffix = "viewport" if capture == "viewport" else "full"
-                source_filename = f"{page}_{viewport}_{suffix}.png"
-                filename = f"{page}_{viewport}_{suffix}.jpg"
+                source_filename = f"{page_key}_{viewport}_{suffix}.png"
+                filename = f"{page_key}_{viewport}_{suffix}.jpg"
                 relative = entry["metrics"].get("screenshots", {}).get(capture)
                 source_file = inspection_path.parent / relative if relative else screenshot_root / filename
                 if not source_file.is_file():
@@ -135,7 +135,7 @@ def prepare(args: argparse.Namespace) -> int:
         "upload_images": upload_images,
         "screenshots": screenshots,
         "capture_limitations": [
-            "Screenshots cover Home, Services, Portfolio, and Estimate at desktop 1440x1000 and aligned Android mobile 390x844.",
+            "Screenshots cover Home, About Us, Services, Portfolio, Reviews, and Estimate at desktop 1440x1000 and aligned Android mobile 390x844.",
             "Each page/viewport includes initial viewport (hero/top) and full-page capture.",
             "Tablet screenshots are intentionally excluded; tablet is not a separate criterion in the active rubric.",
             "Screenshots do not establish form submission, keyboard operation, link destinations, or interaction success.",
@@ -146,7 +146,7 @@ def prepare(args: argparse.Namespace) -> int:
             "site_availability": {
                 "status": "captured",
                 "source": "inspection.json",
-                "evidence": "All four pages returned HTTP 200 in the aligned inspection.",
+                "evidence": "All six pages returned HTTP 200 in the aligned inspection.",
             },
             "hero_media": {
                 "status": "visual_evidence_attached",
@@ -186,7 +186,11 @@ def prepare(args: argparse.Namespace) -> int:
         "visible evidence, confidence, and missing evidence for every factor. Distinguish visual observations "
         "from supplied audit facts. Compare your observations with the formal and independent-review context "
         "without adopting their conclusions automatically. Interactions may be uncertain when screenshots "
-        "cannot establish behavior.\n",
+        "cannot establish behavior. For Design freshness, include a final machine-readable evidence line in this exact form: "
+        "Dated patterns: <comma-separated directly visible rubric pattern families>; Major areas: <comma-separated areas from "
+        "header/navigation, hero, main content, gallery/portfolio, services, footer/contact>; Impact: <specific user impact>. "
+        "If no qualifying pattern is directly visible, write Dated patterns: none; Major areas: none; Impact: none. "
+        "Do not infer age from palette, business type, or subjective taste.\n",
         encoding="utf-8",
     )
     (out / "instructions.txt").write_text(
@@ -307,8 +311,8 @@ def finalize(args: argparse.Namespace) -> int:
         }
     conversation_groups = metadata.get("conversation_groups") or []
     group_valid = (
-        len(conversation_groups) == 4
-        and len({item.get("conversation_key") for item in conversation_groups if item.get("conversation_key")}) == 4
+        len(conversation_groups) == len(PAGES)
+        and len({item.get("conversation_key") for item in conversation_groups if item.get("conversation_key")}) == len(PAGES)
         and all(item.get("image_count") == 4 and item.get("status") == "completed" for item in conversation_groups)
         and sum(int(item.get("image_count", 0)) for item in conversation_groups) == expected
     )
@@ -342,7 +346,7 @@ def finalize(args: argparse.Namespace) -> int:
             "conversation_groups": conversation_groups,
             "four_distinct_conversations_verified": group_valid,
             "chat_submission_requests": chat_requests,
-            "transport_definition": "Four distinct isolated guest browser profiles were used, one per page group, with exactly four images per conversation (below Duck.ai’s five-image conversation cap). Each group received the same v28 rubric and shared candidate/formal-review context. Every attachment required UI confirmation; network evidence was retained per isolated session. Request bodies and credentials are not retained.",
+            "transport_definition": "Six distinct isolated guest browser profiles were used, one per page group, with exactly four images per conversation (below Duck.ai’s five-image conversation cap). Each group received the same v28 rubric and shared candidate/formal-review context. Every attachment required UI confirmation; network evidence was retained per isolated session. Request bodies and credentials are not retained.",
             "attachments": attachments,
         },
         "duckai_review": {

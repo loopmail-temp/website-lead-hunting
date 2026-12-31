@@ -8,7 +8,9 @@ from playwright.async_api import async_playwright
 BASE = "https://www.creativestoneandwoodwork.com/"
 PAGES = {
     "home": BASE,
+    "about_us": urljoin(BASE, "about-us"),
     "services": urljoin(BASE, "services"),
+    "reviews": urljoin(BASE, "reviews"),
     "portfolio": urljoin(BASE, "portfolio"),
     "estimate": urljoin(BASE, "free-estimate"),
 }
