@@ -34,8 +34,8 @@ jobs:
       image: mcr.microsoft.com/playwright/python:v1.58.0-noble
       options: --user root
     env:
-      SOURCE_RUN_ID: ${{ inputs.inspection_run_id || '51887359242' }}
-      SOURCE_ARTIFACT_NAME: ${{ inputs.inspection_artifact_name || 'creative-stone-independent-visual-inspection-51887359242' }}
+      SOURCE_RUN_ID: ${{ github.run_id }}
+      SOURCE_ARTIFACT_NAME: creative-stone-independent-visual-inspection-${{ github.run_id }}
       OUTPUT_DIR: artifacts/creative-stone-duckai-gap-analysis
     steps:
       - name: Check out Yahoo test repository
@@ -43,18 +43,13 @@ jobs:
         with:
           ref: duckai-chatgpt
 
-      - name: Download existing Creative Stone screenshot artifact
-        uses: actions/download-artifact@v7
-        with:
-          name: ${{ inputs.inspection_artifact_name || 'creative-stone-independent-visual-inspection-51887359242' }}
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.inspection_run_id || '51887359242' }}
-          path: artifacts/source-inspection
-
       - name: Install pinned browser dependencies
         run: |
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m playwright install chromium
+
+      - name: Capture fresh four-page desktop and mobile evidence
+        run: python tools/creative_stone_visual_inspection.py
 
       - name: Validate DuckAI orchestration and evaluator Python syntax
         run: |
@@ -66,7 +61,7 @@ jobs:
       - name: Prepare actual desktop and mobile screenshot set
         run: |
           python tools/creative_stone_duckai_gap_analysis.py prepare \
-            --source-dir artifacts/source-inspection \
+            --source-dir creative-stone-visual-inspection \
             --audit-file audits/creative-stone-independent-review-2026-12-25.json \
             --output-dir "$OUTPUT_DIR" \
             --source-run-id "$SOURCE_RUN_ID" \
