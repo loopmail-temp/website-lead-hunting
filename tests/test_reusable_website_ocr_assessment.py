@@ -169,7 +169,7 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
 
     def test_conditional_retry_uses_its_own_replicate_audit_identity(self):
         source = RUNNER.read_text(encoding="utf-8")
-        self.assertIn("retry_number=len(replicates)+1\n        current_replicate=retry_number\n        response=review.request_nim", source)
+        self.assertIn("retry_number=len(replicates)+1\n        current_replicate=retry_number\n        retry_pipeline_error=None\n        try:\n            response=review.request_nim", source)
 
 if __name__ == "__main__":
     unittest.main()

@@ -953,8 +953,8 @@ def main():
     write_json(args.output.parent/"navigation-quality-evidence.json",navigation_quality_evidence)
     write_json(args.output.parent/"evidence-full.json",packet); write_json(args.output.parent/"audit.json",audit)
     original_prompt=adapter._cue_prompt
-    def v10_text_only_prompt(evidence_text=None):
-        prompt=original_prompt(evidence_text=evidence_text)
+    def v10_text_only_prompt(evidence_text=None, cue_ids=None):
+        prompt=original_prompt(evidence_text=evidence_text, cue_ids=cue_ids)
         return prompt + (
             "\\n\\nEXPERIMENTAL V10 DESIGN-FRESHNESS RULES FOR TEXT-ONLY FALLBACK: "
             "Assess holistic design freshness only from supported OCR, DOM geometry/style facts, and numeric CV signals. "
