@@ -150,6 +150,39 @@ class ReplicateQualityGateTests(unittest.TestCase):
         self.assertEqual(coverage["replacement_replicate_ids"], [4])
         self.assertTrue(coverage["scoring_eligible"])
 
+    def test_fourth_replicate_replaces_one_entirely_failed_baseline(self):
+        from replicate_quality_gate import finalize_replicate_quality_gate
+        core = {
+            "hero_imagery": assessed("none"),
+            "design_freshness": assessed("moderate"),
+            "readability": assessed("minor"),
+            "layout_mobile": assessed("moderate"),
+            "broken_images": assessed("none"),
+        }
+        rows = [rep(1, dict(core)), rep(2, dict(core)), rep(3, {})]
+        available = {name: True for name in core}
+        gate = build_replicate_quality_gate(rows, retry_evidence_available=available)
+        self.assertTrue(gate["retry_queued"])
+        self.assertEqual(set(gate["retry_focus_factors"]), set(core))
+
+        retry = {
+            "replicate": 4,
+            "replicate_type": "conditional_quality_retry",
+            "retry_focus_factors": gate["retry_focus_factors"],
+            "factors": dict(core),
+        }
+        rows.append(retry)
+        aggregate = aggregate_factor_replicates(rows, baseline_count=3)
+        final_gate = build_replicate_quality_gate(
+            rows, retry_attempted=True, retry_evidence_available=available)
+        result = finalize_replicate_quality_gate(final_gate, aggregate)
+        coverage = result["evidence_completeness"]["whole_replicate_completeness"]
+        aggregate_coverage = aggregate["replicate_coverage"]
+        self.assertEqual(aggregate["replicates_included"], [1, 2, 4])
+        self.assertEqual(aggregate_coverage["replaced_incomplete_replicate_ids"], [3])
+        self.assertEqual(aggregate_coverage["replacement_replicate_ids"], [4])
+        self.assertTrue(result["evidence_completeness"]["scoring_eligible"])
+
     def test_optional_gaps_do_not_make_required_evidence_incomplete(self):
         from replicate_quality_gate import finalize_replicate_quality_gate
         factors = {
