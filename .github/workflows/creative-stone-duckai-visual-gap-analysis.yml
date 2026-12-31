@@ -80,6 +80,7 @@ jobs:
             rep_dir="$OUTPUT_DIR/replicates/replicate-$replicate"
             mkdir -p "$rep_dir/duckai"
             cp "$OUTPUT_DIR/prompt.txt" "$OUTPUT_DIR/instructions.txt" "$OUTPUT_DIR/candidate-context.json" "$rep_dir/"
+            cp "$OUTPUT_DIR/input-manifest.json" "$rep_dir/input-manifest.json"
             cp -a "$OUTPUT_DIR/images" "$rep_dir/images"
             xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
               python tools/run_duckai_four_conversations.py \
