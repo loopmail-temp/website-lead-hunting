@@ -23,8 +23,20 @@ on:
         default: "3"
         type: choice
         options: ["1", "2", "3"]
+      nim_model:
+        description: Text-only NVIDIA NIM model
+        required: true
+        default: nvidia/nemotron-3-ultra-550b-a55b
+        type: choice
+        options:
+          - nvidia/nemotron-3-ultra-550b-a55b
+          - nvidia/nemotron-3.5-super-vl-120b-a12b
       navigation_review_path:
         description: Optional repository-relative human-reviewed nested-navigation evidence JSON
+        required: false
+        type: string
+      local_design_review_file:
+        description: Optional repository-relative visual review JSON bound to exact screenshot crop hashes
         required: false
         type: string
       capture_audit_only:
@@ -133,17 +145,22 @@ jobs:
           directives = {}
           for raw_line in Path(".github/website-ocr-pilot-trigger").read_text(encoding="utf-8").splitlines():
               key, separator, value = raw_line.strip().partition(":")
-              if separator and key.strip().lower() in ("target business", "target url", "navigation review", "replicates", "capture audit only"):
+              if separator and key.strip().lower() in ("target business", "target url", "navigation review", "local design review", "nim model", "replicates", "capture audit only"):
                   directives[key.strip().lower()] = value.strip()
           review_path = directives.get("navigation review", "")
+          local_design_review_file = directives.get("local design review", "")
+          nim_model = directives.get("nim model", "nvidia/nemotron-3-ultra-550b-a55b")
           replicates = directives.get("replicates", "3")
           capture_audit_only = directives.get("capture audit only", "false").strip().lower()
           if capture_audit_only not in ("true", "false"):
               raise SystemExit("Capture audit only must be true or false.")
           if replicates not in ("1", "2", "3"):
               raise SystemExit("Replicates must be 1, 2, or 3.")
-          if review_path and (Path(review_path).is_absolute() or ".." in Path(review_path).parts):
-              raise SystemExit("Navigation review must be a repository-relative path without parent traversal.")
+          for label, path in (("Navigation review", review_path), ("Local design review", local_design_review_file)):
+              if path and (Path(path).is_absolute() or ".." in Path(path).parts):
+                  raise SystemExit(f"{label} must be a repository-relative path without parent traversal.")
+          if nim_model not in ("nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-super-vl-120b-a12b"):
+              raise SystemExit("NIM model must be one of the supported text-only comparison models.")
 
           name = directives.get("target business", "")
           url = directives.get("target url", "")
@@ -161,6 +178,8 @@ jobs:
               output.write("url=" + url + chr(10))
               output.write("business=" + name + chr(10))
               output.write("navigation_review_path=" + review_path + chr(10))
+              output.write("local_design_review_file=" + local_design_review_file + chr(10))
+              output.write("nim_model=" + nim_model + chr(10))
               output.write("replicates=" + replicates + chr(10))
               output.write("capture_audit_only=" + capture_audit_only + chr(10))
           print(f"Resolved target business: {name}")
@@ -169,11 +188,13 @@ jobs:
       - name: Capture and assess supplied public website
         env:
           NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_NIM_MODEL: ${{ steps.target.outputs.nim_model || inputs.nim_model || 'nvidia/nemotron-3-ultra-550b-a55b' }}
           SITE_URL: ${{ steps.target.outputs.url || inputs.url || 'https://www.allproseptic.com/' }}
           BUSINESS_NAME: ${{ steps.target.outputs.business || inputs.business || 'All Pro Septic' }}
           SITE_LOCATION: ${{ inputs.location || '' }}
           REPLICATE_COUNT: ${{ steps.target.outputs.replicates || inputs.replicates || '3' }}
           NAVIGATION_REVIEW_PATH: ${{ steps.target.outputs.navigation_review_path || inputs.navigation_review_path || '' }}
+          LOCAL_DESIGN_REVIEW_FILE: ${{ steps.target.outputs.local_design_review_file || inputs.local_design_review_file || '' }}
           CAPTURE_AUDIT_ONLY: ${{ steps.target.outputs.capture_audit_only || inputs.capture_audit_only || 'false' }}
         shell: bash
         run: |
@@ -188,6 +209,9 @@ jobs:
           )
           if [ -n "$NAVIGATION_REVIEW_PATH" ]; then
             ARGS+=(--navigation-review "$NAVIGATION_REVIEW_PATH")
+          fi
+          if [ -n "$LOCAL_DESIGN_REVIEW_FILE" ]; then
+            ARGS+=(--local-design-review-file "$LOCAL_DESIGN_REVIEW_FILE")
           fi
           if [ "$REPLICATE_COUNT" = "1" ]; then
             ARGS+=(--diagnostic-only)
