@@ -38,7 +38,7 @@ jobs:
       SOURCE_ARTIFACT_NAME: creative-stone-independent-visual-inspection-${{ github.run_id }}
       OUTPUT_DIR: artifacts/creative-stone-duckai-gap-analysis
     steps:
-      - name: Check out Yahoo test repository
+      - name: Check out repository
         uses: actions/checkout@v5
         with:
           ref: duckai-chatgpt
@@ -67,7 +67,7 @@ jobs:
             --source-run-id "$SOURCE_RUN_ID" \
             --source-artifact-name "$SOURCE_ARTIFACT_NAME"
 
-      - name: Review four isolated screenshot groups in four Duck.ai conversations
+      - name: Run three isolated full-site Duck.ai replicates
         id: duckai
         shell: bash
         run: |
@@ -76,47 +76,39 @@ jobs:
             echo "Expected 16 screenshots; found $image_count." >&2
             exit 1
           fi
-          mkdir -p "$OUTPUT_DIR/duckai"
-          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
-            python tools/run_duckai_four_conversations.py \
-              --output-dir "$OUTPUT_DIR" \
-              --runner tools/duckai_file_playwright_anonymous_ci.py \
-              --input-file "$OUTPUT_DIR/prompt.txt" \
-              --instructions-file "$OUTPUT_DIR/instructions.txt" \
-              --context-file "$OUTPUT_DIR/candidate-context.json" \
-              --source-run-id "$SOURCE_RUN_ID" \
-              > "$OUTPUT_DIR/duckai/runner.log" 2>&1
+          for replicate in 1 2 3; do
+            rep_dir="$OUTPUT_DIR/replicates/replicate-$replicate"
+            mkdir -p "$rep_dir/duckai"
+            cp "$OUTPUT_DIR/prompt.txt" "$OUTPUT_DIR/instructions.txt" "$OUTPUT_DIR/candidate-context.json" "$rep_dir/"
+            cp -a "$OUTPUT_DIR/images" "$rep_dir/images"
+            xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+              python tools/run_duckai_four_conversations.py \
+                --output-dir "$rep_dir" \
+                --runner tools/duckai_file_playwright_anonymous_ci.py \
+                --input-file "$rep_dir/prompt.txt" \
+                --instructions-file "$rep_dir/instructions.txt" \
+                --context-file "$rep_dir/candidate-context.json" \
+                --source-run-id "$SOURCE_RUN_ID-replicate-$replicate" \
+                > "$rep_dir/duckai/runner.log" 2>&1
+          done
 
-      - name: Build separate evaluator record and compare findings
+      - name: Build three separate evaluator records
         if: always()
         id: finalize
         shell: bash
         run: |
-          if [[ -f "$OUTPUT_DIR/input-manifest.json" && -f "$OUTPUT_DIR/response.md" && -f "$OUTPUT_DIR/metadata.json" ]]; then
-            python tools/creative_stone_duckai_gap_analysis.py finalize \
-              --audit-file audits/creative-stone-independent-review-2026-12-25.json \
-              --output-dir "$OUTPUT_DIR" \
-              --record-file audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json
-          else
-            echo "Duck.ai did not return a complete response; preserving diagnostics and skipping evaluator-record creation."
-          fi
-
-      - name: Commit separate DuckAI evaluator record
-        if: always()
-        shell: bash
-        run: |
-          record="audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json"
-          if [[ -f "$record" ]] && python -c 'import json,sys; from pathlib import Path; sys.exit(0 if json.loads(Path(sys.argv[1]).read_text()).get("status") == "completed_transport_verified" else 1)' "$record"; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add "$record"
-            if ! git diff --cached --quiet; then
-              git commit -m "Save Creative Stone DuckAI visual gap analysis"
-              git push origin HEAD:duckai-chatgpt
+          for replicate in 1 2 3; do
+            rep_dir="$OUTPUT_DIR/replicates/replicate-$replicate"
+            if [[ -f "$rep_dir/input-manifest.json" && -f "$rep_dir/response.md" && -f "$rep_dir/metadata.json" ]]; then
+              python tools/creative_stone_duckai_gap_analysis.py finalize \
+                --audit-file audits/creative-stone-independent-review-2026-12-25.json \
+                --output-dir "$rep_dir" \
+                --record-file "audits/creative-stone-duckai-visual-gap-analysis-2026-12-25-replicate-$replicate.json"
+            else
+              echo "Replicate $replicate has no complete Duck.ai response." >&2
+              exit 1
             fi
-          else
-            echo "No transport-verified evaluator record; diagnostics remain in the workflow artifact."
-          fi
+          done
 
       - name: Upload DuckAI analysis and transport diagnostics
         if: always()
@@ -129,13 +121,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Report transport and review status
+      - name: Report all replicate statuses
         if: always()
         shell: bash
         run: |
-          record="audits/creative-stone-duckai-visual-gap-analysis-2026-12-25.json"
-          if [[ -f "$record" ]]; then
-            python -c 'import json,sys; from pathlib import Path; d=json.loads(Path(sys.argv[1]).read_text()); t=d.get("image_transport_verification",{}); r=d.get("duckai_review",{}); print("Record status:",d.get("status")); print("UI-confirmed attachments:",t.get("ui_attachment_confirmed_count"),"/",t.get("expected_image_count")); print("Transport-confirmed uploads:",t.get("successful_upload_transport_count"),"/",t.get("expected_image_count")); print("Factor findings:",r.get("factor_count"),"/ 7"); print("Screenshot references:",len(r.get("screenshot_references",[])))' "$record"
-          else
-            echo "No evaluator record available; inspect the uploaded diagnostic artifact."
-          fi
+          for replicate in 1 2 3; do
+            record="audits/creative-stone-duckai-visual-gap-analysis-2026-12-25-replicate-$replicate.json"
+            if [[ ! -f "$record" ]]; then
+              echo "Replicate $replicate record missing." >&2
+              exit 1
+            fi
+            python -c 'import json,sys; from pathlib import Path; d=json.loads(Path(sys.argv[1]).read_text()); t=d.get("image_transport_verification",{}); r=d.get("duckai_review",{}); print("Record status:",d.get("status")); print("UI-confirmed attachments:",t.get("ui_attachment_confirmed_count"),"/",t.get("expected_image_count")); print("Factor findings:",r.get("factor_count"),"/ 7")' "$record"
+          done
