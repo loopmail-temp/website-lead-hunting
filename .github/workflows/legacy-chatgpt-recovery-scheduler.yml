@@ -2,6 +2,10 @@ name: Pace legacy ChatGPT recoveries
 run-name: Pace legacy ChatGPT recovery queue
 
 on:
+  push:
+    branches: [duckai-chatgpt]
+    paths:
+      - .github/workflows/legacy-chatgpt-recovery-scheduler.yml
   schedule:
     # Retry on several ticks; scheduled runs always honor the durable hourly gate.
     # Only an explicit manual input can bypass it during recovery.
