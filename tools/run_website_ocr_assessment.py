@@ -19,7 +19,7 @@ from evidence_aware_scoring import (
     apply_evidence_gates, score_replicate, _modern_design_evidence,
     _hero_clean_evidence_validation,
 )
-from replicate_quality_gate import REQUIRED_FACTORS, build_replicate_quality_gate, aggregate_factor_replicates, finalize_replicate_quality_gate
+from replicate_quality_gate import REQUIRED_FACTORS, build_replicate_quality_gate, aggregate_factor_replicates, finalize_replicate_quality_gate, select_scoring_replicates
 from phase1_capture_diagnostics import build_phase1_replicate_artifact
 TARGET={"business":"","location":"","website":"","human_label":"unlabeled","human_review_note":""}
 VIEWS=("desktop_top","desktop_mid","desktop_lower","desktop_bottom","mobile_top","mobile_mid","mobile_lower","mobile_bottom","desktop_scroll_sequence","mobile_scroll_sequence","desktop_bottom_text_detail","mobile_bottom_text_detail")
@@ -2260,8 +2260,13 @@ def main():
     whole_replicate_eligible=bool(quality_gate.get("evidence_completeness",{}).get("scoring_eligible"))
     if whole_replicate_eligible and not args.diagnostic_only and not critical_transport_override.get("applied"):
         from visual_replicate_aggregation import choose_aggregate_score
+        selected_scoring_replicates = select_scoring_replicates(
+            replicates,
+            quality_gate.get("selected_baseline_replicate_ids"),
+            required_count=args.replicates,
+        )
         validated_reviews = []
-        for item in replicates:
+        for item in selected_scoring_replicates:
             item_scoring = item.get("scoring") or {}
             validated_reviews.append({
                 "scorecard_validation_status": "valid",
@@ -2270,8 +2275,11 @@ def main():
                 "factor_assessments": item.get("factors") or {},
                 "score_calibration": {"factor_points": item_scoring.get("factor_points") or {}},
             })
-        if len(validated_reviews) != 3 or any(item.get("visual_opportunity_score") is None for item in validated_reviews):
-            raise RuntimeError("Score-level aggregation requires exactly three independently scored valid replicates.")
+        if len(validated_reviews) != args.replicates or any(item.get("visual_opportunity_score") is None for item in validated_reviews):
+            raise RuntimeError(
+                "Score-level aggregation requires exactly " + str(args.replicates) +
+                " independently scored replicates selected by the whole-replicate quality gate."
+            )
         score_aggregation = choose_aggregate_score(validated_reviews)
         aggregate_scoring["factor_mean_diagnostic"] = factor_mean_diagnostic
         aggregate_scoring["replicate_score_aggregation"] = score_aggregation
@@ -2280,7 +2288,7 @@ def main():
         aggregate_scoring["verdict"] = aggregate_scoring["score_verdict"]
         aggregate_scoring["qualification_verdict"] = aggregate_scoring["score_verdict"]
         aggregate_scoring["scoring_eligible"] = True
-        nav_points = [int((item.get("scoring") or {}).get("nested_mobile_navigation_applied_points") or 0) for item in replicates]
+        nav_points = [int((item.get("scoring") or {}).get("nested_mobile_navigation_applied_points") or 0) for item in selected_scoring_replicates]
         aggregate_scoring["nested_mobile_navigation_aggregation"] = {
             "replicate_applied_points": nav_points,
             "mean_applied_points": sum(nav_points) / 3,
