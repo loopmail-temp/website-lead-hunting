@@ -1,0 +1,28 @@
+{
+  "schema_version": "local_design_visual_review_v1",
+  "review_id": "chatgpt-vision-review-creative-stone-2027-01-01",
+  "subject": {
+    "business": "Creative Stone and Woodwork",
+    "website": "https://www.creativestoneandwoodwork.com/"
+  },
+  "review_method": "Independent visual inspection of current-run local screenshot crops; each observation is bound to the exact crop SHA-256. This is an appearance reference, not a launch-date claim or standalone factor score.",
+  "reviewed_at_utc": "2027-01-01T17:00:00Z",
+  "image_bytes_sent_to_nim": false,
+  "regions": [
+    {
+      "area": "desktop brand/logo",
+      "crop_sha256": "f2c677335f7e6eee3dd69937ec025d2c39d81953fcf63fd90a7e20e856c48050",
+      "observation": "The crop visibly shows an ornamental illustrated logo: a hammer and ruler flank a raised wood-grain plaque carrying the S.M.B. initials and CREATIVE CARPENTRY wordmark. The plaque has a dimensional gold frame with highlight/shadow treatment and decorative serif lettering. This is a skeuomorphic, sign-like branding treatment. Record it as one dated-pattern family cluster (ornamental illustrated branding / skeuomorphic logo surface), not as multiple independent site-wide defects. It is a traditional carpentry brand treatment; do not infer a precise design age or generalize this crop to other page areas."
+    },
+    {
+      "area": "mobile brand/logo",
+      "crop_sha256": "ab9fcb2b69e2844109fb4ab0d0b765962195190957916f4eba125bcc24236b99",
+      "observation": "The mobile crop independently confirms the same ornamental illustrated logo: hammer and ruler artwork integrated with a raised wood-grain plaque, dimensional gold framing, and serif CREATIVE CARPENTRY lettering. This corroborates the desktop brand treatment at the mobile viewport; it is the same logo pattern, not a second independent pattern family. Do not infer a precise design age."
+    },
+    {
+      "area": "desktop navigation",
+      "crop_sha256": "c924fcda79eb73447f33deab27ba75feeb7ff854bac7a1db5e3f50c6cd35df84",
+      "observation": "The navigation is a horizontal row of plain text links over a wood-grain photographic/texture background. The crop does not show beveled or raised navigation buttons; do not label the navigation controls as dated based on this crop alone."
+    }
+  ]
+}
