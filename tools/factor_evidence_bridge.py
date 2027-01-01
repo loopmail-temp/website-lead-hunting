@@ -73,6 +73,18 @@ def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
     interaction_summary = interaction.get("summary") or {}
     return {
         "schema_version": "factor-evidence-bridge-v1",
+        "design_freshness": {
+            "status": (design_freshness_evidence or {}).get("status", "unavailable"),
+            "assessment": (design_freshness_evidence or {}).get("assessment", "not_scored"),
+            "calibration": (design_freshness_evidence or {}).get("calibration", {"status": "not_calibrated"}),
+            "dimension_count": (design_freshness_evidence or {}).get("dimension_count", 0),
+            "dimensions_with_evidence": (design_freshness_evidence or {}).get("dimensions_with_evidence", 0),
+            "dimensions": (design_freshness_evidence or {}).get("dimensions", {}),
+            "by_viewport": (design_freshness_evidence or {}).get("by_viewport", {}),
+            "capture_view_count": (design_freshness_evidence or {}).get("capture_view_count", 0),
+            "evidence_sources": (design_freshness_evidence or {}).get("evidence_sources", []),
+            "interpretation_limit": "Measured DOM/CSS/viewport observations only; this inventory does not assign design age, severity, or score.",
+        },
         "hero_imagery": {
             "status": hero.get("status", "unavailable"),
             "candidate_count": hero.get("candidate_count", 0),
