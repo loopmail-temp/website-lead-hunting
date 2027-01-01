@@ -1524,7 +1524,10 @@ def main():
             "bridge_schema_version":bridge.get("schema_version"),
             "bridge_sha256":bridge_sha256,
             "batch_count":expected_count,
-            "bridge_atom_count":sum(int(item.get("bridge_atom_count") or 0) for item in batch_requests),
+            "bridge_atom_count":sum(
+                int(item.get("bridge_atom_count") or 0)
+                for item in batch_requests if item.get("partition_status") == "terminal"
+            ),
             "expected_bridge_atom_count":len(expected_bridge_identities),
             "bridge_inventory_sha256":multicall.get("expected_bridge_atom_inventory_sha256"),
             "bridge_bearing_batch_count":len(bridge_bearing_entries),
@@ -2416,6 +2419,7 @@ def main():
                 int(entry.get("bridge_atom_count") or 0)
                 for entry in bridge_batch_entries
                 if entry.get("replicate") == item.get("replicate")
+                and entry.get("partition_status") == "terminal"
             )
             for item in identity_checked_replicates
             if item.get("evidence_delivery_audit")
