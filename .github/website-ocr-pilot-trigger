@@ -1,8 +1,6 @@
-Target business: Creative Stone and Woodwork
-Target URL: https://www.creativestoneandwoodwork.com/
+Target business: Anderson Orchard
+Target URL: https://www.andersonorchard.com/
 NIM model: nvidia/nemotron-3-ultra-550b-a55b
 Replicates: 3
 Capture audit only: false
-Navigation review: data/calibration/creative-stone-nested-mobile-navigation-review.json
-Local design review: data/calibration/creative-stone-design-review.json
-# authorized-three-replicate-rerun-after-quality-gate-selected-score-input-fix-2027-01-01
+# authorized-three-replicate-historical-high-validation-anderson-orchard-2027-01-01
