@@ -597,8 +597,7 @@ def main():
             raise SystemExit("Local design review file could not be read as JSON: "+type(exc).__name__)
         if (not isinstance(local_design_review,dict)
                 or local_design_review.get("schema_version")!="local_design_visual_review_v1"
-                or not isinstance(local_design_review.get("regions"),list)):
-            raise SystemExit("Local design review file does not match local_design_visual_review_v1.")
+                or not isinstance(local_design_review.get("regions"),list)):            raise SystemExit("Local design review file does not match local_design_visual_review_v1.")
     if (args.output.exists() and args.output.is_dir()) or not args.output.suffix:
         args.output=args.output/"report.json"
     if args.nim_preflight_only and (args.capture_audit_only or args.diagnostic_only):
@@ -1197,8 +1196,7 @@ def main():
             ensure_ascii=False),flush=True)
         return 0
     if not nim_api_key:
-        raise SystemExit("NVIDIA_API_KEY secret is unavailable; capture audit completed without a NIM request.")
-    adapter._cue_prompt=v10_text_only_prompt
+        raise SystemExit("NVIDIA_API_KEY secret is unavailable; capture audit completed without a NIM request.")    adapter._cue_prompt=v10_text_only_prompt
     NIM_EVIDENCE_DELIVERY_AUDIT=[]
     current_replicate=0
     original_post_text=adapter._post_text
@@ -1797,8 +1795,7 @@ def main():
                 "For design_freshness, an exact-crop hash-matched local visual review describing an ornamental illustrated logo "
                 "is direct evidence for the dated_graphics cue in that named brand/logo area; do not require unrelated dated "
                 "pattern families before answering that specific cue. Keep the overall factor verdict consistent with its cue answers. "
-                "When design-freshness cues are included, also provide a short replacement design_freshness_justification "
-                "that agrees with the final structured cue answers. Do not retain a blanket statement that no dated cues exist "
+                "When design-freshness cues are included, also provide a short replacement design_freshness_justification "                "that agrees with the final structured cue answers. Do not retain a blanket statement that no dated cues exist "
                 "if a dated cue is answered YES. "
                 "A related home/pool/landscaping/stone/patio scene is not automatically a mismatch for a hardscape contractor. "
                 "Do not claim to see screenshot pixels; only use the local captions, OCR, DOM, geometry, and measured CSS evidence.\n\n"
@@ -2110,6 +2107,9 @@ def main():
         replicates,baseline_count=args.replicates,
         retry_evidence_available=retry_evidence_available,
         maximum_additional_replicates=maximum_additional_replicates)
+    # Aggregation consumes this list even when no conditional retry is queued.
+    # Keep the no-retry and diagnostic-only paths explicitly initialized.
+    retry_focus_factors=[]
     while quality_gate.get("retry_queued") and not args.diagnostic_only:
         retry_focus_factors=list(quality_gate.get("retry_focus_factors") or [])
         adapter.CURRENT_PACKET["conditional_retry_focus_factors"]=retry_focus_factors
