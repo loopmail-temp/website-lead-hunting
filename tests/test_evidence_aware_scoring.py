@@ -44,7 +44,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         focused = (root / "tools" / "run_website_ocr_assessment.py").read_text(encoding="utf-8")
         self.assertIn("Coherent counts, ratios, palettes, and control styles", rubric)
         self.assertIn("variable font/axes", rubric)
-        self.assertIn("Area must identify a page region actually present in the packet", focused)
+        self.assertIn("Area or Areas tags must identify page regions actually present in the packet", focused)
         self.assertIn("If no listed pattern is directly supported", focused)
 
     def test_clean_design_can_pass_with_six_dimension_modern_evidence(self):
