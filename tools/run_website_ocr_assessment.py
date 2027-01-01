@@ -2244,12 +2244,60 @@ def main():
         replicate_scores.append({"replicate":item["replicate"],**{
             key:value for key,value in scoring.items() if key!="v25_result"
         }})
-    # Score the factor-level means with the pinned v25 contract. Raw replicate
-    # diagnostics remain intact; no locally defined weights or point mappings.
+    # Keep factor-level means as diagnostics, but the published aggregate score
+    # must be calculated from the three independently validated replicate scores.
     aggregate_scoring=score_with_v25_nav5_contract(aggregate_record,v25_audit,normalize_and_score)
     aggregate_scoring=apply_critical_transport_override(aggregate_scoring,transport_health["classification"])
+    factor_mean_diagnostic = {
+        "score": aggregate_scoring.get("score"),
+        "verdict": aggregate_scoring.get("verdict"),
+        "factor_points": aggregate_scoring.get("factor_points") or {},
+        "score_contributions": aggregate_scoring.get("score_contributions") or [],
+        "scoring_contract": aggregate_scoring.get("scoring_contract"),
+        "interpretation": "Diagnostic score from factor-level mean severities only; not the final three-replicate aggregate.",
+    }
     critical_transport_override=aggregate_scoring.get("critical_transport_override") or {"applied":False}
     whole_replicate_eligible=bool(quality_gate.get("evidence_completeness",{}).get("scoring_eligible"))
+    if whole_replicate_eligible and not args.diagnostic_only and not critical_transport_override.get("applied"):
+        from visual_replicate_aggregation import choose_aggregate_score
+        validated_reviews = []
+        for item in replicates:
+            item_scoring = item.get("scoring") or {}
+            validated_reviews.append({
+                "scorecard_validation_status": "valid",
+                "visual_opportunity_score": item_scoring.get("score"),
+                "provider": "nim",
+                "factor_assessments": item.get("factors") or {},
+                "score_calibration": {"factor_points": item_scoring.get("factor_points") or {}},
+            })
+        if len(validated_reviews) != 3 or any(item.get("visual_opportunity_score") is None for item in validated_reviews):
+            raise RuntimeError("Score-level aggregation requires exactly three independently scored valid replicates.")
+        score_aggregation = choose_aggregate_score(validated_reviews)
+        aggregate_scoring["factor_mean_diagnostic"] = factor_mean_diagnostic
+        aggregate_scoring["replicate_score_aggregation"] = score_aggregation
+        aggregate_scoring["score"] = score_aggregation["score"]
+        aggregate_scoring["score_verdict"] = ("high" if score_aggregation["score"] >= 75 else "medium" if score_aggregation["score"] >= 50 else "pass")
+        aggregate_scoring["verdict"] = aggregate_scoring["score_verdict"]
+        aggregate_scoring["qualification_verdict"] = aggregate_scoring["score_verdict"]
+        aggregate_scoring["scoring_eligible"] = True
+        nav_points = [int((item.get("scoring") or {}).get("nested_mobile_navigation_applied_points") or 0) for item in replicates]
+        aggregate_scoring["nested_mobile_navigation_aggregation"] = {
+            "replicate_applied_points": nav_points,
+            "mean_applied_points": sum(nav_points) / 3,
+            "included_in_each_replicate_score": True,
+            "additional_aggregate_adjustment": 0,
+            "deduplication": "The five-point nested-navigation amendment is applied at most once per replicate issue; the final score averages those already-adjusted replicate totals and does not add the amendment again.",
+        }
+        aggregate_scoring["score_contributions"] = [{
+            "cue": "three_replicate_score_aggregation",
+            "source": "three_independently_validated_replicate_scores",
+            "replicate_scores": [item["visual_opportunity_score"] for item in validated_reviews],
+            "mean": score_aggregation["mean"],
+            "range": score_aggregation["range"],
+            "method": score_aggregation["method"],
+            "points": None,
+            "note": "Factor-level contribution detail is retained under factor_mean_diagnostic; nested-navigation points are already included in each replicate total.",
+        }]
     if not whole_replicate_eligible and not critical_transport_override.get("applied"):
         aggregate_scoring["score"]=None
         aggregate_scoring["verdict"]=None
