@@ -172,6 +172,17 @@ def aggregate_factor_replicates(replicates, baseline_count=3, retry_focus_factor
                     "). " + " | ".join(evidence_parts)[:5000],
                 "replicate_aggregation": {
                     "valid_replicates": [rid for rid, _ in assessed],
+                    "required_valid_replicates": baseline_count,
+                    "replicate_evidence_gates": [
+                        {
+                            "replicate": rid,
+                            "status": (factor.get("evidence_gate") or {}).get("status"),
+                            "basis": (factor.get("evidence_gate") or {}).get("basis"),
+                            "supporting_cue_ids": list((factor.get("evidence_gate") or {}).get("supporting_cue_ids") or []),
+                            "evidence_confidence": factor.get("evidence_confidence"),
+                        }
+                        for rid, factor in assessed
+                    ],
                     "severity_values": [factor.get("severity") for _, factor in assessed],
                     "severity_index_mean": round(mean_value, 3),
                     "severity_index_range": [min(values), max(values)],
