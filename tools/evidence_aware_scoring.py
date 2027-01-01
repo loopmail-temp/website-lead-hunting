@@ -382,6 +382,57 @@ def _hero_clean_evidence_validation(derived_signals: dict, cue_answers: dict,
             "rationale_caption_refs": quoted_caption_refs, "evidence": note}
 
 
+def _validated_replicate_mean_design_gate(factor: dict) -> dict | None:
+    """Accept an aggregate design finding only when every selected replicate passed its own gate.
+
+    Re-running cue validation against majority-merged answers and concatenated
+    rationales can manufacture a contradiction that existed in no individual
+    replicate. The selected replicate gates already evaluated each complete
+    evidence record independently; preserve that provenance instead.
+    """
+    if not isinstance(factor, dict) or factor.get("source") != "replicate_mean":
+        return None
+    aggregation = factor.get("replicate_aggregation") or {}
+    replicate_ids = aggregation.get("valid_replicates") or []
+    required = aggregation.get("required_valid_replicates")
+    if required is None:
+        required = len(replicate_ids)
+    gate_rows = aggregation.get("replicate_evidence_gates") or []
+    if (not isinstance(required, int) or isinstance(required, bool) or required < 1
+            or len(replicate_ids) != required or len(gate_rows) != required):
+        return None
+    by_id = {row.get("replicate"): row for row in gate_rows if isinstance(row, dict)}
+    if set(by_id) != set(replicate_ids) or any(
+        (by_id[rid].get("status") != "passed") for rid in replicate_ids
+    ):
+        return None
+    confidence_rank = {"low": 0, "medium": 1, "high": 2}
+    confidence_values = [
+        confidence_rank.get(str(by_id[rid].get("evidence_confidence") or "").casefold(), 0)
+        for rid in replicate_ids
+    ]
+    confidence = ("high" if confidence_values and min(confidence_values) == 2
+                  else "medium" if confidence_values and min(confidence_values) == 1
+                  else "low")
+    supporting = sorted({
+        cue for rid in replicate_ids
+        for cue in (by_id[rid].get("supporting_cue_ids") or [])
+    })
+    return {
+        "status": "passed",
+        "basis": "independent_selected_replicate_gate_consensus",
+        "selected_replicate_ids": list(replicate_ids),
+        "required_replicate_count": required,
+        "replicate_gate_results": [
+            {"replicate": rid, "status": by_id[rid].get("status"),
+             "basis": by_id[rid].get("basis")}
+            for rid in replicate_ids
+        ],
+        "supporting_cue_ids": supporting,
+        "note": "Each selected complete replicate independently passed the current-run design-freshness evidence gate. Aggregate cue voting and concatenated rationales are diagnostic only and are not revalidated as a synthetic replicate.",
+    }
+
+
 def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interaction_evidence: dict | None = None) -> list[dict]:
     """Downgrade unsupported claims and reconcile readability by observed impact."""
     gates = []
@@ -560,7 +611,11 @@ def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interact
                 }
 
         design = factors.get("design_freshness")
-        if design and design.get("state") == "assessed":
+        replicate_mean_design_gate = _validated_replicate_mean_design_gate(design)
+        if replicate_mean_design_gate:
+            design["evidence_gate"] = replicate_mean_design_gate
+            design["evidence_confidence"] = replicate_mean_design_gate.get("evidence_confidence", design.get("evidence_confidence"))
+        elif design and design.get("state") == "assessed":
             severity = design.get("severity")
             validation = _design_evidence_validation(cue_answers, cue_evidence, derived_signals)
             consistency = _design_narrative_consistency(
