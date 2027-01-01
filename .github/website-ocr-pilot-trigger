@@ -4,4 +4,5 @@ NIM model: nvidia/nemotron-3-ultra-550b-a55b
 Replicates: 1
 Capture audit only: false
 Navigation review: data/calibration/creative-stone-nested-mobile-navigation-review.json
-# authorized-one-replicate-diagnostic-rerun-after-all-offline-ci-gates-passed-2027-01-01
+Local design review: data/calibration/creative-stone-design-review.json
+# authorized-one-replicate-diagnostic-rerun-with-hash-bound-design-review-2027-01-01
