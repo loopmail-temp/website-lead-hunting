@@ -1,6 +1,6 @@
 import unittest
 
-from replicate_quality_gate import build_replicate_quality_gate, aggregate_factor_replicates
+from replicate_quality_gate import build_replicate_quality_gate, aggregate_factor_replicates, select_scoring_replicates
 from evidence_aware_scoring import apply_evidence_gates
 
 
@@ -291,6 +291,38 @@ class ReplicateQualityGateTests(unittest.TestCase):
         aggregate = aggregate_factor_replicates(rows, retry_focus_factors=["interactions"])
         self.assertEqual(aggregate["factors"]["interactions"]["state"], "uncertain")
 
+
+    def test_scoring_uses_only_quality_gate_selected_replicates_after_replacement(self):
+        core = {
+            "hero_imagery": assessed("none"),
+            "design_freshness": assessed("moderate"),
+            "readability": assessed("minor"),
+            "layout_mobile": assessed("moderate"),
+            "broken_images": assessed("none"),
+        }
+        incomplete = dict(core)
+        incomplete["design_freshness"] = uncertain()
+        rows = [
+            {**rep(1, dict(core)), "scoring": {"score": 90}},
+            {**rep(2, incomplete), "scoring": {"score": None}},
+            {**rep(3, dict(core)), "scoring": {"score": 85}},
+            {**rep(4, dict(core)), "replicate_type": "conditional_quality_retry",
+             "scoring": {"score": 95}},
+        ]
+        gate = build_replicate_quality_gate(rows, retry_attempted=True)
+        self.assertEqual(gate["selected_baseline_replicate_ids"], [1, 3, 4])
+        selected = select_scoring_replicates(
+            rows, gate["selected_baseline_replicate_ids"], required_count=3)
+        self.assertEqual([item["replicate"] for item in selected], [1, 3, 4])
+        self.assertEqual([item["scoring"]["score"] for item in selected], [90, 85, 95])
+        self.assertNotIn(2, [item["replicate"] for item in selected])
+
+    def test_scoring_selector_rejects_duplicate_or_missing_selected_ids(self):
+        rows = [rep(1, {}), rep(3, {}), rep(4, {})]
+        with self.assertRaises(ValueError):
+            select_scoring_replicates(rows, [1, 3], required_count=3)
+        with self.assertRaises(ValueError):
+            select_scoring_replicates(rows + [rep(4, {})], [1, 3, 4], required_count=3)
 
     def test_selected_replicates_preserve_independent_design_gate_results(self):
         def complete_row(number, navigation_answer, rationale):
