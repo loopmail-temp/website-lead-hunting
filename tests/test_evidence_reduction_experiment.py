@@ -112,7 +112,30 @@ class EvidenceReductionTests(unittest.TestCase):
         self.assertIn("$evidence_reduction",prepared)
         self.assertTrue(adapter.CURRENT_REDUCTION_AUDIT["all_required_factor_sections_present"])
         self.assertEqual(adapter.CURRENT_CUE_SUFFICIENCY_AUDIT["cue_count"],58)
+        expected_bridge = build_reduced_packet(source)[0]["factor_evidence"]["factor_evidence_bridge"]
+        self.assertEqual(prepared["factor_evidence"]["factor_evidence_bridge"], expected_bridge)
         self.assertFalse(adapter.DEDUPLICATE_NIM_EVIDENCE)
+
+    def test_factor_bridge_atoms_are_present_in_the_exact_production_batch_prompt(self):
+        import json
+        from nim_batch_reference_contract import build_batch_reference_contract
+
+        bridge_atom = {
+            "path": ["factor_evidence", "factor_evidence_bridge", "design_freshness",
+                     "dimensions", "contemporary_presentation_patterns"],
+            "value": {"observations": ["legacy Bootstrap 3 grid with repeated panels"]},
+        }
+        batch = {
+            "batch_index": 0, "batch_count": 1,
+            "source_packet_sha256": "a" * 64,
+            "max_observations": 16, "atoms": [bridge_atom],
+        }
+        model_batch, _, _, model_questions = build_batch_reference_contract(batch, {})
+        prompt = adapter.build_evidence_batch_prompt(batch, {})
+        exact_payload = json.dumps(model_batch, ensure_ascii=False, separators=(",", ":"))
+        self.assertIn(exact_payload, prompt)
+        self.assertIn("legacy Bootstrap 3 grid with repeated panels", prompt)
+        self.assertEqual(len(model_batch["atoms"]), 1)
 
     def test_offline_experiment_never_scores_or_calls_nim(self):
         _,audit=build_reduced_packet(self.sample())
