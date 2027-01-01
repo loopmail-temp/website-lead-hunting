@@ -1,6 +1,6 @@
 Target business: Anderson Orchard
 Target URL: https://www.andersonorchard.com/
 NIM model: nvidia/nemotron-3-ultra-550b-a55b
-Replicates: 3
+Replicates: 1
 Capture audit only: false
-# authorized-three-replicate-historical-high-validation-anderson-orchard-2027-01-01
+# authorized-single-replicate-post-evidence-bridge-fix-diagnostic-anderson-orchard-2027-01-01
