@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from visual_replicate_aggregation import choose_aggregate_score, pervasive_dated_identity_summary
+from visual_replicate_aggregation import choose_aggregate_score, pervasive_dated_identity_summary, choose_aggregate_values
 
 
 class PervasiveDatedIdentityTests(unittest.TestCase):
@@ -73,7 +73,7 @@ class PervasiveDatedIdentityTests(unittest.TestCase):
         self.assertTrue(result["override_applied"])
         self.assertEqual(result["score"], 80)
         self.assertEqual(result["selected_replicate"], 1)
-        self.assertEqual(result["method"], "highest_valid_replicate_on_range_gte_30")
+        self.assertEqual(result["method"], "highest_valid_replicate_on_range_gt_30")
 
     def test_mean_policy_flags_large_disagreement_instead_of_selecting_highest(self):
         winner = {
@@ -96,6 +96,30 @@ class PervasiveDatedIdentityTests(unittest.TestCase):
         self.assertFalse(result["override_applied"])
         self.assertIsNone(result["selected_replicate"])
 
+
+    def test_creative_stone_replicate_scores_average_to_95(self):
+        result = choose_aggregate_values([100, 100, 85], highest_evidence_supported=True)
+        self.assertEqual(result["score"], 95)
+        self.assertEqual(result["mean"], 95)
+        self.assertEqual(result["range"], 15)
+        self.assertFalse(result["disagreement_triggered"])
+        self.assertFalse(result["override_applied"])
+        self.assertEqual(result["method"], "arithmetic_mean_rounded_half_up")
+
+    def test_exactly_30_point_range_uses_mean(self):
+        result = choose_aggregate_values([100, 70, 70], highest_evidence_supported=True)
+        self.assertEqual(result["range"], 30)
+        self.assertEqual(result["score"], 80)
+        self.assertFalse(result["disagreement_triggered"])
+        self.assertFalse(result["override_applied"])
+
+    def test_more_than_30_point_range_selects_highest_valid_score(self):
+        result = choose_aggregate_values([100, 69, 69], highest_evidence_supported=True)
+        self.assertEqual(result["range"], 31)
+        self.assertEqual(result["score"], 100)
+        self.assertTrue(result["disagreement_triggered"])
+        self.assertTrue(result["override_applied"])
+        self.assertEqual(result["method"], "highest_valid_replicate_on_range_gt_30")
 
 if __name__ == "__main__":
     unittest.main()
