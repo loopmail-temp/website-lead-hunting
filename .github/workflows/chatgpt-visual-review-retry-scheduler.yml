@@ -1,6 +1,10 @@
 name: Schedule ChatGPT visual review retries
 
 on:
+  push:
+    branches: [duckai-chatgpt]
+    paths:
+      - .github/workflows/chatgpt-visual-review-retry-scheduler.yml
   schedule:
     # Offset from the top of the hour to avoid the busiest schedule minute.
     - cron: "2-59/5 * * * *"
