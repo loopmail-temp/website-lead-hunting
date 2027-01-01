@@ -142,7 +142,10 @@ view_ids = (
 packet = {
     "views": {view_id: {"ocr_text": view_id} for view_id in view_ids},
     "browser_dom_ground_truth": {"desktop": {}, "mobile": {}},
-    "factor_review_packet": {}, "factor_evidence_bridge": {},
+    "factor_review_packet": {}, "factor_evidence_bridge": {
+        "schema_version": "factor-evidence-bridge-v1",
+        "design_freshness": {"dimensions": {"typography": {"status": "evidence_collected"}}},
+    },
     "interaction_functional_audit": {}, "navigation_quality_evidence": {},
     "capture_view_inventory": list(view_ids),
 }
