@@ -1558,9 +1558,30 @@ def prepare_nim_evidence_packet(packet: dict) -> dict:
         group: [{"id": cue_id, "question": question} for cue_id, question in entries]
         for group, entries in CUE_QUESTIONS.items()
     }
+    # Cue projection intentionally narrows ordinary evidence to cue-mapped
+    # paths. The factor bridge is a cross-factor interpretation contract, so
+    # preserve its complete compact form as context for the evidence batches.
+    # Without this restoration, dated-design dimensions and other bridge-only
+    # evidence can be present in the capture artifact but absent from every
+    # production NIM partition.
+    factor_evidence = prepared.get("factor_evidence")
+    factor_bridge = (
+        factor_evidence.get("factor_evidence_bridge")
+        if isinstance(factor_evidence, dict) else None
+    )
     prepared, cue_projection_audit = project_packet_for_cues(
         prepared, CUE_GROUPS, paths_for, cue_questions
     )
+    if isinstance(factor_bridge, dict) and factor_bridge:
+        projected_factor_evidence = prepared.setdefault("factor_evidence", {})
+        if not isinstance(projected_factor_evidence, dict):
+            raise ValueError("Cue projection returned malformed factor_evidence container.")
+        projected_factor_evidence["factor_evidence_bridge"] = factor_bridge
+    else:
+        raise ValueError(
+            "Production NIM packet is missing the compact factor_evidence_bridge; "
+            "refusing to run without bridge evidence."
+        )
     projected_cue_audit = audit_cue_sufficiency(packet or {}, prepared)
     projected_lost = [
         row for row in projected_cue_audit.get("cue_rows", [])
