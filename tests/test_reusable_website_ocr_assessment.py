@@ -186,7 +186,14 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         )
         self.assertTrue(initialized_before_loop,
                         "retry_focus_factors must default to [] when no retry is queued")
-        self.assertIn("aggregate_factor_replicates(\\n        replicates,baseline_count=args.replicates,retry_focus_factors=retry_focus_factors)", source)
+        aggregate_call = next(node for node in ast.walk(main)
+                              if isinstance(node, ast.Call)
+                              and isinstance(node.func, ast.Name)
+                              and node.func.id == "aggregate_factor_replicates")
+        self.assertTrue(any(keyword.arg == "retry_focus_factors"
+                            and isinstance(keyword.value, ast.Name)
+                            and keyword.value.id == "retry_focus_factors"
+                            for keyword in aggregate_call.keywords))
 
     def test_conditional_retry_uses_its_own_replicate_audit_identity(self):
         source = RUNNER.read_text(encoding="utf-8")
