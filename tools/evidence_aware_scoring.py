@@ -69,7 +69,7 @@ DATED_DESIGN_INDICATORS = {
  "component_consistency": ("skeuomorphic", "beveled", "embossed", "glossy raised controls", "ornamental illustrated logo", "ornamental clip-art logo", "image-sliced navigation", "sprite-based navigation controls", "image-based dropdown arrows"),
  "layout_conventions": ("table-based page layout", "fixed-width canvas without mobile reflow", "desktop-width layout scaled down on mobile"),
  "color_visual_consistency": ("repeating bitmap texture", "tiled background texture", "skeuomorphic color-and-surface treatment", "beveled gradient surface system"),
- "contemporary_presentation_patterns": ("skeuomorphic presentation", "beveled panel framing", "repeating bitmap texture", "image-sliced gallery framing", "fixed-width canvas without mobile reflow", "legacy bootstrap 3 grid with repeated three-column panels", "legacy bootstrap 3 multi-column grid with rigid multi-column layout"),
+ "contemporary_presentation_patterns": ("skeuomorphic presentation", "beveled panel framing", "repeating bitmap texture", "image-sliced gallery framing", "fixed-width canvas without mobile reflow", "bootstrap 3 grid with repeated three-column panels", "legacy bootstrap 3 grid with repeated three-column panels", "legacy bootstrap 3 multi-column grid with rigid multi-column layout"),
 }
 
 def _modern_visual_indicator(cue, dimension, note):
@@ -93,6 +93,7 @@ DATED_INDICATOR_FAMILIES = {
     # Version-specific legacy grid plus a measured repeated-panel treatment is
     # a dated presentation convention; merely detecting Bootstrap or a grid is not.
     "legacy_framework_grid": (
+        "bootstrap 3 grid with repeated three-column panels",
         "legacy bootstrap 3 grid with repeated three-column panels",
         "legacy bootstrap 3 multi-column grid with rigid multi-column layout",
     ),
