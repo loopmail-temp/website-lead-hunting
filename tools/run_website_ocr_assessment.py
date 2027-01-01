@@ -283,7 +283,7 @@ def verify_expected_bridge_inventory_metadata(multicall_audit, expected_identiti
     """Confirm the pre-request inventory persisted in the adapter audit is unchanged."""
     import hashlib
     expected = sorted(expected_identities or [])
-    digest = hashlib.sha256("\\n".join(expected).encode("utf-8")).hexdigest()
+    digest = hashlib.sha256("\n".join(expected).encode("utf-8")).hexdigest()
     return bool(
         expected
         and isinstance(multicall_audit, dict)
