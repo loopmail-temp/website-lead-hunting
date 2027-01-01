@@ -194,7 +194,7 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertEqual(accepted["bridge_atom_count"], 58)
         self.assertEqual(accepted["expected_bridge_atom_count"], 58)
         self.assertTrue(accepted["expected_bridge_atom_inventory_matches"])
-        inventory_sha256 = hashlib.sha256("\\n".join(expected).encode("utf-8")).hexdigest()
+        inventory_sha256 = hashlib.sha256("\n".join(expected).encode("utf-8")).hexdigest()
         self.assertTrue(verify_expected_bridge_inventory_metadata({
             "expected_bridge_atom_count": 58,
             "expected_bridge_atom_inventory_sha256": inventory_sha256,
