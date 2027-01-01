@@ -1196,7 +1196,8 @@ def main():
             ensure_ascii=False),flush=True)
         return 0
     if not nim_api_key:
-        raise SystemExit("NVIDIA_API_KEY secret is unavailable; capture audit completed without a NIM request.")    adapter._cue_prompt=v10_text_only_prompt
+        raise SystemExit("NVIDIA_API_KEY secret is unavailable; capture audit completed without a NIM request.")
+    adapter._cue_prompt=v10_text_only_prompt
     NIM_EVIDENCE_DELIVERY_AUDIT=[]
     current_replicate=0
     original_post_text=adapter._post_text
