@@ -150,6 +150,69 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('payload,_=text_only_post(nim_api_key', source)
         self.assertIn('args.output=args.output/"report.json"', source)
 
+    def test_exact_factor_bridge_inventory_is_delivered_once_across_all_37_partitions(self):
+        from run_website_ocr_assessment import diagnose_evidence_partition_coverage
+
+        expected = [f"bridge-atom-{index:02d}" for index in range(58)]
+        allocations = {31: 4, 32: 1, 33: 9, 34: 32, 35: 12}
+        cursor = 0
+        entries = []
+        for batch_index in range(37):
+            count = allocations.get(batch_index, 0)
+            identities = expected[cursor:cursor + count]
+            cursor += count
+            entries.append({
+                "batch_index": batch_index, "batch_count": 37,
+                "sub_batch_path": [], "source_packet_sha256": "a" * 64,
+                "batch_manifest_present": True, "evidence_provenance_verified": True,
+                "request_succeeded": True, "image_bytes_sent": False,
+                "partition_status": "terminal",
+                "bridge_atom_count": len(identities), "bridge_atom_paths": identities,
+                "bridge_schema_version": "factor-evidence-bridge-v1",
+                "bridge_sha256": "b" * 64,
+                "bridge_present_in_actual_prompt": bool(identities),
+                "prompt_contains_exact_batch_payload": True,
+                "prompt_sha256": f"{batch_index:064x}",
+            })
+        self.assertEqual(cursor, 58)
+        kwargs = {
+            "expected_bridge_atom_identities": expected,
+            "expected_bridge_schema_version": "factor-evidence-bridge-v1",
+            "expected_bridge_sha256": "b" * 64,
+        }
+        accepted = diagnose_evidence_partition_coverage(entries, 37, "a" * 64, **kwargs)
+        self.assertTrue(accepted["verified"], accepted)
+        self.assertEqual(accepted["bridge_atom_count"], 58)
+        self.assertEqual(accepted["expected_bridge_atom_count"], 58)
+        self.assertTrue(accepted["expected_bridge_atom_inventory_matches"])
+
+        missing = [dict(item) for item in entries]
+        missing[34] = {**missing[34],
+            "bridge_atom_paths": missing[34]["bridge_atom_paths"][:-1],
+            "bridge_atom_count": missing[34]["bridge_atom_count"] - 1}
+        rejected_missing = diagnose_evidence_partition_coverage(missing, 37, "a" * 64, **kwargs)
+        self.assertFalse(rejected_missing["verified"])
+        self.assertIn("factor_bridge_atom_inventory_mismatch", rejected_missing["failures"])
+
+        duplicate = [dict(item) for item in entries]
+        duplicate[35] = {**duplicate[35],
+            "bridge_atom_paths": duplicate[35]["bridge_atom_paths"][:-1] + [expected[0]]}
+        rejected_duplicate = diagnose_evidence_partition_coverage(duplicate, 37, "a" * 64, **kwargs)
+        self.assertFalse(rejected_duplicate["verified"])
+        self.assertIn("duplicate_factor_bridge_atom_identity_across_partitions", rejected_duplicate["failures"])
+
+        prompt_missing = [dict(item) for item in entries]
+        prompt_missing[34] = {**prompt_missing[34], "bridge_present_in_actual_prompt": False}
+        rejected_prompt = diagnose_evidence_partition_coverage(prompt_missing, 37, "a" * 64, **kwargs)
+        self.assertFalse(rejected_prompt["verified"])
+        self.assertIn("bridge_bearing_batch_not_verified_in_exact_prompt", rejected_prompt["failures"])
+
+        schema_missing = [dict(item) for item in entries]
+        schema_missing[31] = {**schema_missing[31], "bridge_schema_version": None}
+        rejected_schema = diagnose_evidence_partition_coverage(schema_missing, 37, "a" * 64, **kwargs)
+        self.assertFalse(rejected_schema["verified"])
+        self.assertIn("factor_bridge_schema_version_missing_or_inconsistent", rejected_schema["failures"])
+
     def test_partition_audit_supersedes_earlier_same_path_attempts(self):
         batch = {"batch_index": 4, "sub_batch_path": [1, 0], "source_packet_sha256": "sha"}
         entries = [
