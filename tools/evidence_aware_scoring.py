@@ -429,6 +429,7 @@ def _validated_replicate_mean_design_gate(factor: dict) -> dict | None:
             for rid in replicate_ids
         ],
         "supporting_cue_ids": supporting,
+        "evidence_confidence": confidence,
         "note": "Each selected complete replicate independently passed the current-run design-freshness evidence gate. Aggregate cue voting and concatenated rationales are diagnostic only and are not revalidated as a synthetic replicate.",
     }
 
