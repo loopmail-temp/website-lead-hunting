@@ -149,6 +149,31 @@ class EvidenceAwareScoringTests(unittest.TestCase):
                      "cue_answers": cues, "cue_evidence": evidence}
         apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
         self.assertEqual(replicate["factors"]["design_freshness"]["state"], "uncertain")
+    def test_plural_areas_tag_is_parsed_for_dated_design_evidence(self):
+        cues = {"dated_graphics_desktop": "yes"}
+        evidence = {
+            "dated_graphics_desktop": (
+                "An ornamental illustrated logo is visible. "
+                "Areas: header/navigation, hero; "
+                "Measurement: crop 134x125px, ornamented illustration confirmed."
+            )
+        }
+        dimensions = {
+            "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"heading_count": 8}}]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_sizes_px": [14, 24]}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"control_count": 12}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [{"measurements": {"viewport_width": 1440}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "moderate"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["evidence_gate"]["reconciliation"]["dated_status"], "sufficient")
+        self.assertEqual(design["evidence_gate"]["reconciliation"]["dated_named_areas"],
+                         ["header_navigation", "hero"])
+
     def test_clean_hero_requires_current_run_desktop_mobile_caption_ocr_and_context(self):
         desktop_caption = "a pool with a stone patio and stonework"
         mobile_caption = "an outdoor pool with a stone patio"
