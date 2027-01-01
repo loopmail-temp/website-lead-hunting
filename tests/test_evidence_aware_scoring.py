@@ -270,8 +270,10 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         apply_evidence_gates([replicate], signals)
         hero = replicate["factors"]["hero_imagery"]
         self.assertEqual(hero["state"], "uncertain")
-        self.assertEqual(hero["evidence_gate"]["reason"],
+        self.assertEqual(replicate["hero_evidence_validation"]["reason"],
                          "hero_relevance_note_not_linked_to_local_caption")
+        self.assertEqual(hero["evidence_gate"]["reason"],
+                         "hero_imagery_current_run_evidence_incomplete")
 
     def test_clean_hero_bridge_promotes_uncertain_factor_when_required_cues_pass(self):
         # NIM may abstain on the aggregate factor even though the deterministic
