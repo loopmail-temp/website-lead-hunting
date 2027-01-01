@@ -34,6 +34,23 @@ def _select_complete_baseline(replicates, baseline_count):
     return original, [], False
 
 
+
+def select_scoring_replicates(replicates, selected_replicate_ids, required_count=3):
+    """Return only the quality gate's selected whole-replicate scoring set."""
+    selected_ids = list(selected_replicate_ids or [])
+    if len(selected_ids) != int(required_count) or len(set(selected_ids)) != int(required_count):
+        raise ValueError("Quality gate must select exactly " + str(required_count) + " unique scoring replicates.")
+    by_id = {}
+    for item in replicates:
+        replicate_id = item.get("replicate")
+        if replicate_id in by_id:
+            raise ValueError("Duplicate replicate ID in assessment attempts: " + str(replicate_id))
+        by_id[replicate_id] = item
+    missing = [replicate_id for replicate_id in selected_ids if replicate_id not in by_id]
+    if missing:
+        raise ValueError("Selected scoring replicate(s) are missing from attempts: " + str(missing))
+    return [by_id[replicate_id] for replicate_id in selected_ids]
+
 def _valid(factor):
     if not isinstance(factor, dict):
         return False
