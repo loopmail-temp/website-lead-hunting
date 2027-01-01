@@ -1569,6 +1569,8 @@ def prepare_nim_evidence_packet(packet: dict) -> dict:
         factor_evidence.get("factor_evidence_bridge")
         if isinstance(factor_evidence, dict) else None
     )
+    if factor_bridge is None:
+        factor_bridge = prepared.get("factor_evidence_bridge")
     prepared, cue_projection_audit = project_packet_for_cues(
         prepared, CUE_GROUPS, paths_for, cue_questions
     )
