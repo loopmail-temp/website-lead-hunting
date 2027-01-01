@@ -2413,7 +2413,9 @@ def main():
         and all(item.get("bridge_partition_coverage_verified") is True for item in bridge_synthesis_entries)
         and all(
             item.get("expected_bridge_atom_count") == sum(
-                int(entry.get("bridge_atom_count") or 0) for entry in bridge_batch_entries
+                int(entry.get("bridge_atom_count") or 0)
+                for entry in bridge_batch_entries
+                if entry.get("replicate") == item.get("replicate")
             )
             for item in identity_checked_replicates
             if item.get("evidence_delivery_audit")
