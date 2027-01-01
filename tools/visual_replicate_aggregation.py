@@ -222,7 +222,7 @@ def choose_aggregate_values(
     exact_mean = statistics.mean(scores)
     rounded_mean = int(exact_mean + 0.5)
     score_range = max(scores) - min(scores)
-    trigger = score_range >= DISAGREEMENT_THRESHOLD_POINTS
+    trigger = score_range > DISAGREEMENT_THRESHOLD_POINTS
     highest_index = max(range(len(scores)), key=scores.__getitem__)
     applied = trigger and highest_evidence_supported and allow_highest_override
     score = scores[highest_index] if applied else rounded_mean
@@ -230,7 +230,7 @@ def choose_aggregate_values(
         "score": score,
         "mean": exact_mean,
         "range": score_range,
-        "method": "highest_valid_replicate_on_range_gte_30" if applied else "arithmetic_mean_rounded_half_up",
+        "method": "highest_valid_replicate_on_range_gt_30" if applied else "arithmetic_mean_rounded_half_up",
         "disagreement_triggered": trigger,
         "override_applied": applied,
         "disagreement_review_required": trigger and not applied,
