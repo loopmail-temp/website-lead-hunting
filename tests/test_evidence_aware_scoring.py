@@ -835,6 +835,69 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(design["severity"], "moderate")
         self.assertEqual(design["evidence_gate"]["basis"], "single_strong_dated_pattern")
 
+    def test_legacy_bootstrap_three_repeated_panel_grid_is_specific_dated_pattern(self):
+        cues = {"legacy_section_presentation_desktop": "yes"}
+        evidence = {
+            "legacy_section_presentation_desktop": (
+                "Area: desktop main content; Measurement: legacy Bootstrap 3 grid "
+                "with repeated three-column panels; col-xs-12 col-sm-4 col-md-4."
+            )
+        }
+        dimensions = {
+            "contemporary_presentation_patterns": {"status": "evidence_available",
+                "observations": [{"measurements": {"section_count": 9,
+                    "content_region_proxies": 3}}]},
+            "typography": {"status": "evidence_available",
+                "observations": [{"measurements": {"font_sizes_px": [14, 24]}}]},
+            "component_consistency": {"status": "evidence_available",
+                "observations": [{"measurements": {"control_count": 12}}]},
+            "layout_conventions": {"status": "evidence_available",
+                "observations": [{"measurements": {"viewport_width": 1440}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "moderate"
+        apply_evidence_gates([replicate], {
+            "design_freshness_evidence": {"dimensions": dimensions}
+        })
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["severity"], "moderate")
+        reconciliation = design["evidence_gate"]["reconciliation"]
+        self.assertEqual(reconciliation["dated_status"], "sufficient")
+        self.assertIn("legacy_framework_grid", reconciliation["dated_indicator_families"])
+        self.assertEqual(reconciliation["dated_supporting_dimensions"],
+                         ["contemporary_presentation_patterns"])
+
+    def test_bootstrap_version_alone_does_not_establish_dated_design(self):
+        cues = {"legacy_section_presentation_desktop": "yes"}
+        evidence = {
+            "legacy_section_presentation_desktop": (
+                "Area: desktop main content; Measurement: Bootstrap 3 is loaded; "
+                "three columns are present."
+            )
+        }
+        dimensions = {
+            "contemporary_presentation_patterns": {"status": "evidence_available",
+                "observations": [{"measurements": {"section_count": 9}}]},
+            "typography": {"status": "evidence_available",
+                "observations": [{"measurements": {"font_sizes_px": [14, 24]}}]},
+            "component_consistency": {"status": "evidence_available",
+                "observations": [{"measurements": {"control_count": 12}}]},
+            "layout_conventions": {"status": "evidence_available",
+                "observations": [{"measurements": {"viewport_width": 1440}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "moderate"
+        apply_evidence_gates([replicate], {
+            "design_freshness_evidence": {"dimensions": dimensions}
+        })
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["evidence_gate"]["reconciliation"]["dated_status"],
+                         "insufficient")
+
     def test_ornamental_illustrated_logo_is_a_measured_dated_graphics_pattern(self):
         cues={"dated_graphics_desktop":"yes"}
         evidence={"dated_graphics_desktop":(
