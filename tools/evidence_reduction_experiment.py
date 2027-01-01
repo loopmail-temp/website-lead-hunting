@@ -81,7 +81,7 @@ def build_reduced_packet(source):
     review=source.get("factor_review_packet") or {}; bridge=source.get("factor_evidence_bridge") or {}
     derived=source.get("derived_visual_signals") or {}; audit=source.get("interaction_functional_audit") or {}
     compact_review=pick(review,("schema_version","assessment","calibration_status","captured_views","design_freshness","required_human_decisions","production_scoring_changed","score_eligibility_changed"))
-    compact_bridge=pick(bridge,("schema_version","hero_imagery","image_quality","privacy","scoring"))
+    compact_bridge=pick(bridge,("schema_version","hero_imagery","design_freshness","image_quality","privacy","scoring"))
     reduced={
       "schema_version":"factor-oriented-evidence-v1","candidate_id":source.get("candidate_id"),"business_name":source.get("business_name"),
       "evidence_mode":source.get("evidence_mode"),"transport_health":source.get("transport_health") or {},
@@ -104,7 +104,7 @@ def build_reduced_packet(source):
       "privacy":{"screenshots_sent_to_nim":False,"image_payloads_sent_to_nim":False}}
     sources={
       "hero_imagery":["factor_evidence.factor_evidence_bridge.hero_imagery","views.desktop_top/mobile_top","browser_dom_ground_truth.*.images"],
-      "design_freshness":["factor_evidence.factor_review_packet.design_freshness","factor_evidence.derived_visual_signals.measured_design_style","browser_dom_ground_truth.*.headings/navs/sections"],
+      "design_freshness":["factor_evidence.factor_review_packet.design_freshness","factor_evidence.factor_evidence_bridge.design_freshness","factor_evidence.derived_visual_signals.measured_design_style","browser_dom_ground_truth.*.headings/navs/sections"],
       "readability":["views.*.ocr_text/regional_crops","browser_dom_ground_truth.*.headings/text_blocks","ocr_structural_checks.*.important_elements"],
       "layout_mobile":["browser_dom_ground_truth.mobile.viewport/sections/navigation_inventory","navigation_quality_evidence","mobile_navigation_interaction","ocr_structural_checks.mobile"],
       "broken_images":["browser_dom_ground_truth.*.image_count/loaded_image_count/failed_image_records","factor_evidence.factor_evidence_bridge.image_quality"],
@@ -123,7 +123,7 @@ def build_reduced_packet(source):
       "browser_dom_ground_truth":["title","url","viewport","layout_viewport","visual_viewport","device_pixel_ratio","document","body_background","footer_text","headings","sections","image_count","loaded_image_count","failed_image_count","pending_image_count","geometrically_visible_image_count","http_status","emulation_profile","failed_image_records","text_blocks"],
       "ocr_structural_checks":["viewport","screen","visual_viewport","device_pixel_ratio","viewport_meta","document","headings","floating_accessibility_candidates","important_elements","accessibility_overlaps","bootstrap_resource_urls","bootstrap_markup_hints","bootstrap_dependency_evidence","bootstrap_resource_entries","http_status","failed_requests","runtime_errors","bootstrap_integrity_state","mobile_headline_clipping_candidates"],
       "phase1_layout_diagnostics":["capture binding and scoring-boundary metadata; viewport profile geometry; touch-target summaries; below-threshold/blocked mobile targets; header target geometry and overlaps; named landmarks"],
-      "factor_evidence_bridge":["schema_version","hero_imagery","image_quality","privacy","scoring"],
+      "factor_evidence_bridge":["schema_version","hero_imagery","design_freshness","image_quality","privacy","scoring"],
       "factor_review_packet":["schema_version","assessment","calibration_status","captured_views","design_freshness","required_human_decisions","production_scoring_changed","score_eligibility_changed"],
       "interaction_functional_audit":["complete source audit retained once under factor_evidence"],
       "navigation_and_transport":["navigation_quality_evidence","mobile_navigation_interaction","transport_health"],
