@@ -187,6 +187,92 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(hero["evidence_gate"]["basis"],
                          "current_run_desktop_mobile_caption_ocr_dom_context")
 
+    def test_clean_hero_accepts_panel_caption_rationale_with_structured_whole_view_evidence(self):
+        desktop_caption = "a pool with a stone patio and a stone patio with a stone patio"
+        mobile_caption = "an outdoor pool with a stone patio"
+        left_caption = "a stone patio with a pool and patio furniture"
+        right_caption = "a home with a pool and landscaping services banner"
+        replicate = {
+            "replicate": 1, "factors": self.factors(),
+            "cue_answers": {
+                "no_hero_image": "no", "hero_business_relevance_mismatch": "no",
+                "hero_composition_fragmented": "no", "hero_embedded_text_dominant": "no",
+                "hero_promo_overlay": "no", "dated_nav_buttons": "no",
+                "image_text_obstruction": "no", "generic_stock_photo": "not_visible",
+            },
+            # This mirrors the production NIM response: it cites the desktop
+            # panel captions but does not redundantly repeat whole-image captions.
+            "cue_evidence": {"hero_business_relevance_mismatch":
+                f'Desktop left_panel caption: "{left_caption}"; right_panel caption: "{right_caption}". '
+                "Both describe a cohesive stone patio/pool scene relevant to hardscape services."},
+        }
+        replicate["factors"]["hero_imagery"] = {
+            "state": "uncertain", "severity": None, "evidence": "NIM abstained."
+        }
+        signals = {
+            "hero_visual_evidence": {"status": "captioned", "images": [
+                {"viewport": "desktop", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [
+                     {"region": "whole", "caption": desktop_caption, "status": "complete"},
+                     {"region": "left_panel", "caption": left_caption, "status": "complete"},
+                     {"region": "right_panel", "caption": right_caption, "status": "complete"},
+                 ]},
+                {"viewport": "mobile", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": mobile_caption, "status": "complete"}]},
+            ]},
+            "image_evidence_review": {"hero_imagery": {"by_viewport": {
+                "desktop": {"status": "observed", "ocr_status": "complete",
+                            "rendered_area_percent_of_viewport": 79.7,
+                            "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                           "matched_context_terms": ["stone"]}},
+                "mobile": {"status": "observed", "ocr_status": "complete",
+                           "rendered_area_percent_of_viewport": 32.35,
+                           "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                          "matched_context_terms": ["outdoor", "stone"]}},
+            }}},
+        }
+        apply_evidence_gates([replicate], signals)
+        hero = replicate["factors"]["hero_imagery"]
+        self.assertEqual(hero["state"], "assessed")
+        self.assertEqual(hero["severity"], "none")
+        self.assertEqual(hero["evidence_gate"]["status"], "passed")
+        refs = replicate["hero_evidence_validation"]["rationale_caption_refs"]
+        self.assertEqual({item["region"] for item in refs}, {"left_panel", "right_panel"})
+
+    def test_clean_hero_still_requires_a_caption_linked_relevance_rationale(self):
+        desktop_caption = "a pool with a stone patio"
+        mobile_caption = "an outdoor pool with a stone patio"
+        replicate = {
+            "replicate": 1, "factors": self.factors(),
+            "cue_answers": {
+                "no_hero_image": "no", "hero_business_relevance_mismatch": "no",
+                "hero_composition_fragmented": "no", "hero_embedded_text_dominant": "no",
+                "hero_promo_overlay": "no", "dated_nav_buttons": "no", "image_text_obstruction": "no",
+            },
+            "cue_evidence": {"hero_business_relevance_mismatch": "The hero looks relevant to this business."},
+        }
+        signals = {
+            "hero_visual_evidence": {"status": "captioned", "images": [
+                {"viewport": "desktop", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": desktop_caption, "status": "complete"}]},
+                {"viewport": "mobile", "capture_status": "complete", "caption_status": "complete",
+                 "captions": [{"region": "whole", "caption": mobile_caption, "status": "complete"}]},
+            ]},
+            "image_evidence_review": {"hero_imagery": {"by_viewport": {
+                "desktop": {"status": "observed", "ocr_status": "complete", "rendered_area_percent_of_viewport": 70,
+                            "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                           "matched_context_terms": ["stone"]}},
+                "mobile": {"status": "observed", "ocr_status": "complete", "rendered_area_percent_of_viewport": 30,
+                           "service_relevance_evidence": {"state": "service_context_alignment_detected",
+                                                          "matched_context_terms": ["stone"]}},
+            }}},
+        }
+        apply_evidence_gates([replicate], signals)
+        hero = replicate["factors"]["hero_imagery"]
+        self.assertEqual(hero["state"], "uncertain")
+        self.assertEqual(hero["evidence_gate"]["reason"],
+                         "hero_relevance_note_not_linked_to_local_caption")
+
     def test_clean_hero_bridge_promotes_uncertain_factor_when_required_cues_pass(self):
         # NIM may abstain on the aggregate factor even though the deterministic
         # current-run evidence and every observable cue are complete.
