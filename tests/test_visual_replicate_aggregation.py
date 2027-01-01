@@ -53,7 +53,7 @@ class PervasiveDatedIdentityTests(unittest.TestCase):
         self.assertFalse(result["applied"])
         self.assertEqual(result["qualifying_replicates"], [1, 2])
 
-    def test_30_point_discrepancy_uses_highest_replicate_when_its_evidence_is_specific(self):
+    def test_exactly_30_point_discrepancy_uses_mean(self):
         winner = {
             "scorecard_validation_status": "valid",
             "visual_opportunity_score": 80,
@@ -69,11 +69,11 @@ class PervasiveDatedIdentityTests(unittest.TestCase):
         result = choose_aggregate_score([winner, other, other])
 
         self.assertEqual(result["range"], 30)
-        self.assertTrue(result["disagreement_triggered"])
-        self.assertTrue(result["override_applied"])
-        self.assertEqual(result["score"], 80)
-        self.assertEqual(result["selected_replicate"], 1)
-        self.assertEqual(result["method"], "highest_valid_replicate_on_range_gt_30")
+        self.assertFalse(result["disagreement_triggered"])
+        self.assertFalse(result["override_applied"])
+        self.assertEqual(result["score"], 60)
+        self.assertIsNone(result["selected_replicate"])
+        self.assertEqual(result["method"], "arithmetic_mean_rounded_half_up")
 
     def test_mean_policy_flags_large_disagreement_instead_of_selecting_highest(self):
         winner = {
