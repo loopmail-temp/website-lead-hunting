@@ -110,7 +110,12 @@ def factor_bridge_atom_identities(batch, packet):
                 "value": atom.get("value"),
             }, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
     return identities
-def diagnose_evidence_partition_coverage(entries, expected_count, expected_source_hash=None):
+def diagnose_evidence_partition_coverage(
+    entries, expected_count, expected_source_hash=None,
+    expected_bridge_atom_identities=None,
+    expected_bridge_schema_version=None,
+    expected_bridge_sha256=None,
+):
     """Return fail-closed coverage diagnostics without exposing evidence contents."""
     failures = []
     if not isinstance(expected_count, int) or isinstance(expected_count, bool) or expected_count <= 0:
@@ -201,6 +206,43 @@ def diagnose_evidence_partition_coverage(entries, expected_count, expected_sourc
         failures.append("duplicate_factor_bridge_atom_identity_across_partitions")
     if bridge_count != len(flattened):
         failures.append("factor_bridge_atom_count_identity_mismatch")
+
+    # A complete partition tree is not sufficient: the terminal leaves must
+    # contain the exact bridge inventory planned before the first NIM request.
+    expected_inventory = (
+        list(expected_bridge_atom_identities)
+        if isinstance(expected_bridge_atom_identities, (list, tuple, set)) else None
+    )
+    if expected_inventory is not None:
+        expected_set = set(expected_inventory)
+        actual_set = set(flattened)
+        if not expected_set:
+            failures.append("expected_factor_bridge_atom_inventory_missing_or_empty")
+        if len(expected_inventory) != len(expected_set):
+            failures.append("expected_factor_bridge_atom_inventory_contains_duplicates")
+        if actual_set != expected_set:
+            failures.append("factor_bridge_atom_inventory_mismatch")
+    schema_failures = 0
+    bridge_hash_failures = 0
+    prompt_failures = 0
+    for item in entries:
+        if expected_bridge_schema_version is not None and item.get("bridge_schema_version") != expected_bridge_schema_version:
+            schema_failures += 1
+        if expected_bridge_sha256 is not None and item.get("bridge_sha256") != expected_bridge_sha256:
+            bridge_hash_failures += 1
+        if item.get("bridge_atom_count", 0) > 0 and (
+            item.get("bridge_present_in_actual_prompt") is not True
+            or item.get("prompt_contains_exact_batch_payload") is not True
+            or not isinstance(item.get("prompt_sha256"), str)
+            or len(item.get("prompt_sha256")) != 64
+        ):
+            prompt_failures += 1
+    if schema_failures:
+        failures.append("factor_bridge_schema_version_missing_or_inconsistent")
+    if bridge_hash_failures:
+        failures.append("factor_bridge_hash_missing_or_inconsistent")
+    if prompt_failures:
+        failures.append("bridge_bearing_batch_not_verified_in_exact_prompt")
     return {
         "verified": not failures,
         "failures": failures,
@@ -214,6 +256,19 @@ def diagnose_evidence_partition_coverage(entries, expected_count, expected_sourc
         "invalid_batch_records": invalid_batch_records,
         "malformed_partition_tree_indexes": malformed_trees,
         "bridge_atom_count": bridge_count,
+        "expected_bridge_atom_count": len(expected_inventory) if expected_inventory is not None else None,
+        "expected_bridge_atom_inventory_matches": (
+            set(flattened) == set(expected_inventory) if expected_inventory is not None else None
+        ),
+        "missing_expected_bridge_atom_count": (
+            len(set(expected_inventory) - set(flattened)) if expected_inventory is not None else None
+        ),
+        "unexpected_bridge_atom_count": (
+            len(set(flattened) - set(expected_inventory)) if expected_inventory is not None else None
+        ),
+        "bridge_schema_failures": schema_failures,
+        "bridge_hash_failures": bridge_hash_failures,
+        "bridge_prompt_failures": prompt_failures,
         "unique_bridge_atom_identity_count": len(set(flattened)),
         "duplicate_bridge_atom_identity_count": len(flattened) - len(set(flattened)),
         "attempt_entry_count": len(all_entries),
@@ -1204,7 +1259,11 @@ def main():
     def audited_text_only_post(api_key,prompt,max_tokens=8192,state=None,assets=None,
                                request_kind="primary_assessment"):
         resolved_packet=adapter.resolve_evidence_references(adapter.CURRENT_PACKET)
-        bridge=resolved_packet.get("factor_evidence_bridge") or {}
+        factor_evidence = resolved_packet.get("factor_evidence") or {}
+        bridge = (
+            factor_evidence.get("factor_evidence_bridge")
+            if isinstance(factor_evidence, dict) else None
+        ) or resolved_packet.get("factor_evidence_bridge") or {}
         bridge_serialized=json.dumps(bridge,ensure_ascii=False,separators=(",",":"))
         batch_info={}
         bridge_atom_count=0
@@ -1244,7 +1303,12 @@ def main():
             bridge_present=bool(
                 bridge_atom_count > 0 and batch_manifest_present
                 and prompt_contains_exact_batch_payload
+                and bridge.get("schema_version") == "factor-evidence-bridge-v1"
             )
+            if bridge_atom_count > 0 and not bridge_present:
+                raise RuntimeError(
+                    "NIM request blocked: bridge-bearing batch was not verified in the exact prompt."
+                )
             model_atoms=(model_batch.get("atoms") if isinstance(model_batch,dict) else None)
             evidence_provenance_verified=(
                 batch_manifest_present and isinstance(model_atoms,list)
@@ -1261,10 +1325,23 @@ def main():
                            and item.get("replicate")==current_replicate]
             expected_count=(batch_entries[0].get("batch_count") if batch_entries else None)
             source_match=__import__("re").search(r'"source_packet_sha256"\s*:\s*"([0-9a-f]{64})"',str(prompt))
+            expected_bridge_identities = getattr(
+                adapter, "CURRENT_EXPECTED_BRIDGE_ATOM_IDENTITIES", []
+            )
             bridge_coverage_diagnostic=diagnose_evidence_partition_coverage(
-                batch_entries, expected_count, source_match.group(1) if source_match else None
+                batch_entries, expected_count,
+                source_match.group(1) if source_match else None,
+                expected_bridge_atom_identities=expected_bridge_identities,
+                expected_bridge_schema_version="factor-evidence-bridge-v1",
+                expected_bridge_sha256=__import__("hashlib").sha256(
+                    json.dumps(bridge,ensure_ascii=False,separators=(",",":")).encode("utf-8")
+                ).hexdigest(),
             )
             bridge_partition_coverage_verified=bridge_coverage_diagnostic["verified"]
+            for batch_entry in batch_entries:
+                batch_entry["bridge_partition_coverage_verified"] = bridge_partition_coverage_verified
+                batch_entry["bridge_partition_coverage_failures"] = bridge_coverage_diagnostic["failures"]
+                batch_entry["expected_bridge_atom_count"] = len(expected_bridge_identities)
             if not bridge_partition_coverage_verified:
                 print(json.dumps({
                     "event":"nim_evidence_partition_coverage_rejected",
@@ -1384,22 +1461,62 @@ def main():
                         if item.get("request_kind")=="evidence_batch_analysis"
                         and item.get("replicate")==current_replicate]
         expected_count=multicall.get("batch_count")
-        bridge_coverage_verified=(
-            verify_evidence_partition_coverage(
-                batch_requests, expected_count, multicall.get("source_packet_sha256")
-            )
+        expected_bridge_identities = getattr(
+            adapter, "CURRENT_EXPECTED_BRIDGE_ATOM_IDENTITIES", []
+        )
+        resolved_packet = adapter.resolve_evidence_references(adapter.CURRENT_PACKET)
+        factor_evidence = resolved_packet.get("factor_evidence") or {}
+        bridge = (
+            factor_evidence.get("factor_evidence_bridge")
+            if isinstance(factor_evidence, dict) else None
+        ) or resolved_packet.get("factor_evidence_bridge") or {}
+        bridge_sha256 = __import__("hashlib").sha256(
+            json.dumps(bridge,ensure_ascii=False,separators=(",",":")).encode("utf-8")
+        ).hexdigest()
+        bridge_coverage_diagnostic = diagnose_evidence_partition_coverage(
+            batch_requests, expected_count, multicall.get("source_packet_sha256"),
+            expected_bridge_atom_identities=expected_bridge_identities,
+            expected_bridge_schema_version="factor-evidence-bridge-v1",
+            expected_bridge_sha256=bridge_sha256,
+        )
+        bridge_bearing_entries = [item for item in batch_requests if item.get("bridge_atom_count",0)>0]
+        bridge_prompts_verified = bool(bridge_bearing_entries) and all(
+            item.get("bridge_present_in_actual_prompt") is True
+            and item.get("prompt_contains_exact_batch_payload") is True
+            and isinstance(item.get("prompt_sha256"),str)
+            and len(item.get("prompt_sha256"))==64
+            for item in bridge_bearing_entries
+        )
+        bridge_coverage_verified = (
+            bridge_coverage_diagnostic["verified"]
+            and bridge_prompts_verified
             and multicall.get("reconstruction_verified_before_requests") is True
         )
         if not bridge_coverage_verified:
-            raise RuntimeError("NIM request blocked: complete factor evidence bridge partition coverage was not verified.")
+            raise RuntimeError(
+                "NIM request blocked: exact factor bridge inventory or prompt partition coverage failed: "
+                + json.dumps(bridge_coverage_diagnostic,ensure_ascii=False,separators=(",",":"))
+            )
+        for item in batch_requests:
+            item["bridge_partition_coverage_verified"] = True
+            item["bridge_partition_coverage_failures"] = []
+            item["expected_bridge_atom_count"] = len(expected_bridge_identities)
         response["evidence_delivery_audit"]={
-            "bridge_present_in_actual_prompt":True,
+            "bridge_present_in_actual_prompt":bridge_prompts_verified,
             "bridge_partition_coverage_verified":True,
-            "bridge_delivery_request":"all_evidence_batch_partitions",
+            "bridge_delivery_request":"all_bridge_atoms_exactly_once_across_terminal_partitions",
+            "bridge_schema_version":bridge.get("schema_version"),
+            "bridge_sha256":bridge_sha256,
             "batch_count":expected_count,
             "bridge_atom_count":sum(int(item.get("bridge_atom_count") or 0) for item in batch_requests),
+            "expected_bridge_atom_count":len(expected_bridge_identities),
+            "bridge_inventory_sha256":multicall.get("expected_bridge_atom_inventory_sha256"),
+            "bridge_bearing_batch_count":len(bridge_bearing_entries),
+            "bridge_bearing_prompts_verified":bridge_prompts_verified,
+            "prompt_hashes_present":all(isinstance(item.get("prompt_sha256"),str) and len(item.get("prompt_sha256"))==64 for item in batch_requests),
             "request_count":len(NIM_EVIDENCE_DELIVERY_AUDIT),
             "image_bytes_sent":False,
+            "coverage_diagnostic":bridge_coverage_diagnostic,
         }
         response.setdefault("answers",{})
         response["answers"]["interactions"]=validate_interaction_assessment(
@@ -2245,9 +2362,44 @@ def main():
         {str(item.get("model")) for item in identity_checked_replicates if item.get("model")}
         | {str(item.get("returned_model")) for item in REQUEST_LOG if item.get("returned_model")}
     )
-    bridge_delivery_verified=(
-        all(item.get("image_bytes_sent") is False for item in NIM_EVIDENCE_DELIVERY_AUDIT)
+    bridge_batch_entries = [
+        item for item in NIM_EVIDENCE_DELIVERY_AUDIT
+        if item.get("request_kind") == "evidence_batch_analysis"
+    ]
+    bridge_synthesis_entries = [
+        item for item in NIM_EVIDENCE_DELIVERY_AUDIT
+        if item.get("request_kind") == "final_cue_synthesis"
+    ]
+    expected_bridge_schema_versions = {
+        item.get("bridge_schema_version") for item in bridge_batch_entries
+    }
+    expected_bridge_hashes = {
+        item.get("bridge_sha256") for item in bridge_batch_entries
+    }
+    bridge_bearing_entries = [
+        item for item in bridge_batch_entries if item.get("bridge_atom_count",0)>0
+    ]
+    request_level_bridge_verified = (
+        bool(bridge_batch_entries)
+        and bool(bridge_synthesis_entries)
+        and expected_bridge_schema_versions == {"factor-evidence-bridge-v1"}
+        and len(expected_bridge_hashes) == 1
+        and bool(next(iter(expected_bridge_hashes), None))
+        and all(item.get("image_bytes_sent") is False for item in NIM_EVIDENCE_DELIVERY_AUDIT)
+        and all(
+            item.get("bridge_present_in_actual_prompt") is True
+            and item.get("prompt_contains_exact_batch_payload") is True
+            and isinstance(item.get("prompt_sha256"),str)
+            and len(item.get("prompt_sha256"))==64
+            for item in bridge_bearing_entries
+        )
+        and all(item.get("bridge_partition_coverage_verified") is True for item in bridge_batch_entries)
+        and all(item.get("bridge_partition_coverage_verified") is True for item in bridge_synthesis_entries)
+    )
+    bridge_delivery_verified = (
+        request_level_bridge_verified
         and all((item.get("evidence_delivery_audit") or {}).get("bridge_partition_coverage_verified") is True
+                and (item.get("evidence_delivery_audit") or {}).get("bridge_present_in_actual_prompt") is True
                 for item in identity_checked_replicates)
     )
     identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in identity_checked_replicates) and bridge_delivery_verified
