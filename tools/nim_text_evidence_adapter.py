@@ -38,6 +38,82 @@ EVIDENCE_BATCH_MAX_SPLIT_DEPTH = 6
 
 # Per-request provenance shared with the assessment-layer audit wrapper.
 CURRENT_BATCH_AUDIT_CONTEXT = None
+CURRENT_EXPECTED_BRIDGE_ATOM_IDENTITIES = []
+
+
+def _factor_bridge_atom_identities(batch, packet):
+    """Return stable identities for bridge atoms in one logical partition."""
+    packet = packet or {}
+    registry = packet.get("$canonical_evidence_objects") or {}
+    roots = (("factor_evidence_bridge",), ("factor_evidence", "factor_evidence_bridge"))
+    bridge_ids = set()
+
+    def value_at_path(root, path):
+        value = root
+        for part in path:
+            if not isinstance(value, dict) or part not in value:
+                return None
+            value = value[part]
+        return value
+
+    def collect_refs(value):
+        if isinstance(value, dict):
+            if "$evidence_ref" in value:
+                bridge_ids.add(str(value["$evidence_ref"]))
+            for child in value.values():
+                collect_refs(child)
+        elif isinstance(value, list):
+            for child in value:
+                collect_refs(child)
+
+    for root in roots:
+        collect_refs(value_at_path(packet, root))
+
+    def is_bridge_path(value):
+        value = str(value or "")
+        return any(
+            value == "$." + ".".join(root)
+            or value.startswith("$." + ".".join(root) + ".")
+            or value.startswith("$." + ".".join(root) + "[")
+            for root in roots
+        )
+
+    for canonical_id, record in registry.items():
+        if isinstance(record, dict) and is_bridge_path(record.get("canonical_path")):
+            bridge_ids.add(str(canonical_id))
+
+    pending, visited = list(bridge_ids), set()
+    while pending:
+        canonical_id = pending.pop()
+        if canonical_id in visited:
+            continue
+        visited.add(canonical_id)
+        record = registry.get(canonical_id)
+        if isinstance(record, dict):
+            before = set(bridge_ids)
+            collect_refs(record.get("value", record.get("value_json")))
+            pending.extend(bridge_ids - before)
+
+    identities = []
+    for atom in (batch or {}).get("atoms") or []:
+        if not isinstance(atom, dict):
+            continue
+        path = atom.get("path")
+        if not isinstance(path, list) or not path:
+            continue
+        direct = any(tuple(path[:len(root)]) == root for root in roots)
+        canonical = (
+            len(path) >= 2 and path[0] == "$canonical_evidence_objects"
+            and str(path[1]) in bridge_ids
+        )
+        if direct or canonical:
+            identities.append(json.dumps({
+                "path": path,
+                "fragment_index": atom.get("fragment_index"),
+                "fragment_count": atom.get("fragment_count"),
+                "value": atom.get("value"),
+            }, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+    return identities
 
 
 def set_current_batch_audit_context(batch, model_batch):
@@ -2128,6 +2204,25 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             max_atoms=EVIDENCE_BATCH_MAX_ATOMS,
         )
         from nim_cue_partitioning import evidence_atom_usage_report
+        global CURRENT_EXPECTED_BRIDGE_ATOM_IDENTITIES
+        expected_bridge_identities = [
+            identity
+            for batch in batches
+            for identity in _factor_bridge_atom_identities(batch, batch_source_packet)
+        ]
+        if not expected_bridge_identities:
+            raise ValueError(
+                "Production NIM packet contains no factor-bridge atoms; refusing to call NIM."
+            )
+        if len(expected_bridge_identities) != len(set(expected_bridge_identities)):
+            raise ValueError(
+                "Production NIM partition plan duplicates factor-bridge atoms before requests."
+            )
+        CURRENT_EXPECTED_BRIDGE_ATOM_IDENTITIES = sorted(expected_bridge_identities)
+        import hashlib
+        expected_bridge_inventory_sha256 = hashlib.sha256(
+            "\n".join(CURRENT_EXPECTED_BRIDGE_ATOM_IDENTITIES).encode("utf-8")
+        ).hexdigest()
         atom_usage_audit = evidence_atom_usage_report(
             batches, questions, CUE_GROUPS, paths_for
         )
@@ -2594,6 +2689,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 "schema_version": "nim-multicall-evidence-v1",
                 "source_packet_sha256": pipeline["source_packet_sha256"],
                 "batch_count": pipeline["batch_count"],
+                "expected_bridge_atom_count": len(CURRENT_EXPECTED_BRIDGE_ATOM_IDENTITIES),
+                "expected_bridge_atom_inventory_sha256": expected_bridge_inventory_sha256,
                 "initial_batch_count": len(base_batches),
                 "initial_partition_diagnostics": evidence_partition_diagnostics(base_batches),
                 "exact_partition_diagnostics": evidence_partition_diagnostics(batches),
