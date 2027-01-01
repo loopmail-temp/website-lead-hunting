@@ -215,6 +215,11 @@ project_packet.assert_called_once()
                 "request_succeeded": True, "image_bytes_sent": False,
                 "partition_status": "terminal",
                 "bridge_atom_count": 1, "bridge_atom_paths": [atom_path],
+                "bridge_schema_version": "factor-evidence-bridge-v1",
+                "bridge_sha256": "b" * 64,
+                "bridge_present_in_actual_prompt": True,
+                "prompt_contains_exact_batch_payload": True,
+                "prompt_sha256": "c" * 64,
             }
 
         complete = [
@@ -250,6 +255,11 @@ project_packet.assert_called_once()
             "request_succeeded": True, "image_bytes_sent": False,
             "partition_status": "terminal",
             "bridge_atom_count": 1, "bridge_atom_paths": ["bridge-atom-a"],
+            "bridge_schema_version": "factor-evidence-bridge-v1",
+            "bridge_sha256": "b" * 64,
+            "bridge_present_in_actual_prompt": True,
+            "prompt_contains_exact_batch_payload": True,
+            "prompt_sha256": "c" * 64,
         }
         hash_result = diagnose_evidence_partition_coverage(
             [entry], 1, expected_source_hash="b" * 64
@@ -380,6 +390,11 @@ project_packet.assert_called_once()
                 "request_succeeded": True, "image_bytes_sent": False,
                 "partition_status": status,
                 "bridge_atom_count": 1, "bridge_atom_paths": [identity],
+                "bridge_schema_version": "factor-evidence-bridge-v1",
+                "bridge_sha256": "b" * 64,
+                "bridge_present_in_actual_prompt": True,
+                "prompt_contains_exact_batch_payload": True,
+                "prompt_sha256": "c" * 64,
             }
 
         entries = [
