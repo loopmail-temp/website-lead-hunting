@@ -1,6 +1,7 @@
 import unittest
 
 from replicate_quality_gate import build_replicate_quality_gate, aggregate_factor_replicates
+from evidence_aware_scoring import apply_evidence_gates
 
 
 def rep(number, factors):
@@ -289,6 +290,86 @@ class ReplicateQualityGateTests(unittest.TestCase):
                 rep(4, {"interactions": uncertain()})]
         aggregate = aggregate_factor_replicates(rows, retry_focus_factors=["interactions"])
         self.assertEqual(aggregate["factors"]["interactions"]["state"], "uncertain")
+
+
+    def test_selected_replicates_preserve_independent_design_gate_results(self):
+        def complete_row(number, navigation_answer, rationale):
+            factors = {
+                "hero_imagery": assessed("moderate"),
+                "design_freshness": {
+                    **assessed("moderate"),
+                    "evidence_confidence": "high",
+                    "evidence_gate": {
+                        "status": "passed",
+                        "basis": "multiple_independent_strong_dated_patterns",
+                        "supporting_cue_ids": ["dated_graphics_desktop", "dated_graphics_mobile"],
+                    },
+                },
+                "readability": assessed("minor"),
+                "layout_mobile": assessed("moderate"),
+                "broken_images": assessed("none"),
+            }
+            return {
+                "replicate": number,
+                "factors": factors,
+                "cue_answers": {
+                    "dated_graphics_desktop": "yes",
+                    "legacy_navigation_controls_desktop": navigation_answer,
+                },
+                "cue_evidence": {
+                    "dated_graphics_desktop":
+                        "Area: header/navigation; Measurement: ornamental illustrated logo with a raised dimensional frame.",
+                },
+                "design_freshness_justification": rationale,
+            }
+
+        rows = [
+            complete_row(2, "no", "Dated ornamental logo and legacy section presentation in the main content."),
+            complete_row(4, "no", "Dated ornamental logo and traditional typography in header and content."),
+            complete_row(5, "yes", "Dated ornamental logo and dated navigation controls in the header."),
+        ]
+        aggregate = aggregate_factor_replicates(rows, baseline_count=3)
+        self.assertEqual(aggregate["replicates_included"], [2, 4, 5])
+        design_aggregation = aggregate["factors"]["design_freshness"]["replicate_aggregation"]
+        self.assertEqual(design_aggregation["required_valid_replicates"], 3)
+        self.assertEqual(
+            [item["replicate"] for item in design_aggregation["replicate_evidence_gates"]],
+            [2, 4, 5],
+        )
+        self.assertTrue(all(item["status"] == "passed"
+                            for item in design_aggregation["replicate_evidence_gates"]))
+
+        # Majority cue voting says the navigation cue is "no", while the
+        # concatenated R5 rationale mentions dated navigation controls. That
+        # synthetic combination would falsely create a narrative/cue conflict.
+        self.assertEqual(aggregate["cue_answers"]["legacy_navigation_controls_desktop"], "no")
+        apply_evidence_gates([aggregate], {})
+        design = aggregate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["severity"], "moderate")
+        self.assertEqual(
+            design["evidence_gate"]["basis"],
+            "independent_selected_replicate_gate_consensus",
+        )
+        self.assertEqual(design["evidence_gate"]["selected_replicate_ids"], [2, 4, 5])
+
+    def test_design_gate_consensus_does_not_accept_an_incomplete_gate_set(self):
+        from evidence_aware_scoring import _validated_replicate_mean_design_gate
+        factor = {
+            "state": "assessed",
+            "severity": "moderate",
+            "source": "replicate_mean",
+            "replicate_aggregation": {
+                "valid_replicates": [2, 4, 5],
+                "required_valid_replicates": 3,
+                "replicate_evidence_gates": [
+                    {"replicate": 2, "status": "passed"},
+                    {"replicate": 4, "status": "passed"},
+                    {"replicate": 5, "status": "blocked"},
+                ],
+            },
+        }
+        self.assertIsNone(_validated_replicate_mean_design_gate(factor))
 
 
 if __name__ == "__main__":
