@@ -279,6 +279,19 @@ def diagnose_evidence_partition_coverage(
     }
 
 
+def verify_expected_bridge_inventory_metadata(multicall_audit, expected_identities):
+    """Confirm the pre-request inventory persisted in the adapter audit is unchanged."""
+    import hashlib
+    expected = sorted(expected_identities or [])
+    digest = hashlib.sha256("\\n".join(expected).encode("utf-8")).hexdigest()
+    return bool(
+        expected
+        and isinstance(multicall_audit, dict)
+        and multicall_audit.get("expected_bridge_atom_count") == len(expected)
+        and multicall_audit.get("expected_bridge_atom_inventory_sha256") == digest
+    )
+
+
 def verify_evidence_partition_coverage(entries, expected_count, expected_source_hash=None):
     """Boolean compatibility wrapper for complete, provenance-verified partition coverage."""
     return diagnose_evidence_partition_coverage(
@@ -1328,6 +1341,8 @@ def main():
             expected_bridge_identities = getattr(
                 adapter, "CURRENT_EXPECTED_BRIDGE_ATOM_IDENTITIES", []
             )
+            if not expected_bridge_identities:
+                raise RuntimeError("NIM request blocked: expected factor bridge inventory is empty.")
             bridge_coverage_diagnostic=diagnose_evidence_partition_coverage(
                 batch_entries, expected_count,
                 source_match.group(1) if source_match else None,
@@ -1490,6 +1505,7 @@ def main():
         bridge_coverage_verified = (
             bridge_coverage_diagnostic["verified"]
             and bridge_prompts_verified
+            and verify_expected_bridge_inventory_metadata(multicall, expected_bridge_identities)
             and multicall.get("reconstruction_verified_before_requests") is True
         )
         if not bridge_coverage_verified:
@@ -2395,6 +2411,13 @@ def main():
         )
         and all(item.get("bridge_partition_coverage_verified") is True for item in bridge_batch_entries)
         and all(item.get("bridge_partition_coverage_verified") is True for item in bridge_synthesis_entries)
+        and all(
+            item.get("expected_bridge_atom_count") == sum(
+                int(entry.get("bridge_atom_count") or 0) for entry in bridge_batch_entries
+            )
+            for item in identity_checked_replicates
+            if item.get("evidence_delivery_audit")
+        )
     )
     bridge_delivery_verified = (
         request_level_bridge_verified
