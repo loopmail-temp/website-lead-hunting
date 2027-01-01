@@ -167,6 +167,27 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertEqual([item["partition_status"] for item in entries],
                          ["superseded", "terminal", "attempted"])
 
+    def test_retry_focus_factors_is_initialized_when_no_retry_runs(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
+        retry_loop = next(node for node in ast.walk(main)
+                          if isinstance(node, ast.While)
+                          and isinstance(node.test, ast.BoolOp)
+                          and "retry_queued" in ast.unparse(node.test))
+        initialized_before_loop = any(
+            isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "retry_focus_factors"
+                    for target in node.targets)
+            and isinstance(node.value, ast.List)
+            and len(node.value.elts) == 0
+            for node in main.body
+            if getattr(node, "lineno", 0) < retry_loop.lineno
+        )
+        self.assertTrue(initialized_before_loop,
+                        "retry_focus_factors must default to [] when no retry is queued")
+        self.assertIn("aggregate_factor_replicates(\\n        replicates,baseline_count=args.replicates,retry_focus_factors=retry_focus_factors)", source)
+
     def test_conditional_retry_uses_its_own_replicate_audit_identity(self):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn("retry_number=len(replicates)+1\n        current_replicate=retry_number\n        retry_pipeline_error=None\n        try:\n            response=review.request_nim", source)
