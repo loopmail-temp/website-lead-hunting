@@ -1232,10 +1232,19 @@ def main():
             if not batch_manifest_present:
                 raise RuntimeError("NIM request blocked: evidence batch manifest or source hash missing.")
             bridge_atom_paths=factor_bridge_atom_identities(
-                batch_info, adapter.CURRENT_PACKET
+                batch_info, resolved_packet
             )
             bridge_atom_count=len(bridge_atom_paths)
-            bridge_present=bridge_atom_count>0
+            # The production prompt contains the exact compact model_batch JSON.
+            # A bridge atom counts as delivered only when its containing batch
+            # payload is byte-for-byte present in the prompt sent to transport.
+            prompt_contains_exact_batch_payload=bool(
+                expected_model_json and expected_model_json in str(prompt)
+            )
+            bridge_present=bool(
+                bridge_atom_count > 0 and batch_manifest_present
+                and prompt_contains_exact_batch_payload
+            )
             model_atoms=(model_batch.get("atoms") if isinstance(model_batch,dict) else None)
             evidence_provenance_verified=(
                 batch_manifest_present and isinstance(model_atoms,list)
@@ -1327,6 +1336,8 @@ def main():
             "bridge_sha256":__import__("hashlib").sha256(bridge_serialized.encode("utf-8")).hexdigest(),
             "bridge_present_in_actual_prompt":bridge_present,
             "bridge_partition_coverage_verified":bridge_partition_coverage_verified,
+            "prompt_sha256":__import__("hashlib").sha256(str(prompt).encode("utf-8")).hexdigest(),
+            "prompt_contains_exact_batch_payload":locals().get("prompt_contains_exact_batch_payload",False),
             "batch_manifest_present":batch_manifest_present,
             "evidence_provenance_verified":locals().get("evidence_provenance_verified",False),
             "sub_batch_path":list(batch_info.get("sub_batch_path") or []),
