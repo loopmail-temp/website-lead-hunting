@@ -84,3 +84,24 @@ def test_bridge_includes_tri_state_interaction_outcomes():
     assert outcomes["verified_failure_count"] == 1
     assert outcomes["inconclusive_timeout_count"] == 2
     assert result["scoring"]["factor_severities_assigned"] is False
+
+
+def test_bridge_carries_six_dimension_design_freshness_evidence():
+    design = {
+        "status": "evidence_collected",
+        "assessment": "not_scored",
+        "calibration": {"status": "not_calibrated"},
+        "dimension_count": 6,
+        "dimensions_with_evidence": 6,
+        "dimensions": {"typography": {"status": "evidence_available", "observations": [
+            {"measurements": {"font_sizes_px": [14, 24]}}
+        ]}},
+        "by_viewport": {"desktop": {"capture_width": 1440}},
+        "capture_view_count": 12,
+        "evidence_sources": ["browser_dom", "computed_css"],
+    }
+    result = build_factor_evidence_bridge({}, {}, {}, design_freshness_evidence=design)
+    assert result["design_freshness"]["dimensions_with_evidence"] == 6
+    assert result["design_freshness"]["dimensions"]["typography"]["observations"][0]["measurements"]["font_sizes_px"] == [14, 24]
+    assert result["design_freshness"]["calibration"]["status"] == "not_calibrated"
+    assert "does not assign design age" in result["design_freshness"]["interpretation_limit"]
