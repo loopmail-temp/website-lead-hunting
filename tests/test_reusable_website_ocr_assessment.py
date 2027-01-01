@@ -156,7 +156,11 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('args.output=args.output/"report.json"', source)
 
     def test_exact_factor_bridge_inventory_is_delivered_once_across_all_37_partitions(self):
-        from run_website_ocr_assessment import diagnose_evidence_partition_coverage
+        from run_website_ocr_assessment import (
+            diagnose_evidence_partition_coverage,
+            verify_expected_bridge_inventory_metadata,
+        )
+        import hashlib
 
         expected = [f"bridge-atom-{index:02d}" for index in range(58)]
         allocations = {31: 4, 32: 1, 33: 9, 34: 32, 35: 12}
@@ -190,6 +194,15 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertEqual(accepted["bridge_atom_count"], 58)
         self.assertEqual(accepted["expected_bridge_atom_count"], 58)
         self.assertTrue(accepted["expected_bridge_atom_inventory_matches"])
+        inventory_sha256 = hashlib.sha256("\\n".join(expected).encode("utf-8")).hexdigest()
+        self.assertTrue(verify_expected_bridge_inventory_metadata({
+            "expected_bridge_atom_count": 58,
+            "expected_bridge_atom_inventory_sha256": inventory_sha256,
+        }, expected))
+        self.assertFalse(verify_expected_bridge_inventory_metadata({
+            "expected_bridge_atom_count": 57,
+            "expected_bridge_atom_inventory_sha256": inventory_sha256,
+        }, expected))
 
         missing = [dict(item) for item in entries]
         missing[34] = {**missing[34],
