@@ -40,6 +40,11 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn("complete factor evidence bridge partition coverage was not verified", source)
         self.assertIn("reconstruction_verified_before_requests", source)
         self.assertIn('"evidence_delivery_audit":response.get("evidence_delivery_audit")', source)
+        self.assertIn("expected_bridge_atom_identities", source)
+        self.assertIn("factor_bridge_atom_inventory_mismatch", source)
+        self.assertIn("verify_expected_bridge_inventory_metadata", source)
+        self.assertIn('factor_evidence.get("factor_evidence_bridge")', source)
+        self.assertIn("all_bridge_atoms_exactly_once_across_terminal_partitions", source)
 
     def test_runner_allows_only_exact_scoped_evidence_batch_output_repair(self):
         source = RUNNER.read_text(encoding="utf-8")
