@@ -1,7 +1,7 @@
 Target business: Creative Stone and Woodwork
 Target URL: https://www.creativestoneandwoodwork.com/
 NIM model: nvidia/nemotron-3-ultra-550b-a55b
-Replicates: 3
+Replicates: 1
 Capture audit only: false
 Navigation review: data/calibration/creative-stone-nested-mobile-navigation-review.json
 # authorized-one-live-replicate-after-74-cue-offline-validation-2026-12-29
@@ -20,5 +20,6 @@ Navigation review: data/calibration/creative-stone-nested-mobile-navigation-revi
 # authorized-one-live-replicate-after-production-nested-bridge-projection-offline-pass-2026-12-30
 # authorized-one-live-replicate-after-synthesis-inventory-recovery-offline-pass-2026-12-30
 # authorized-three-baseline-550b-assessment-with-one-conditional-replacement-slot-2026-12-31
+# authorized-one-replicate-diagnostic-before-three-replicate-creative-stone-run-2027-01-01
 # rerun-after-v10-cue-prompt-and-ci-regression-fixes-2026-12-31
 # retry-until-three-complete-required-factor-replicates-2026-12-31
