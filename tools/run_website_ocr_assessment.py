@@ -862,7 +862,7 @@ def main():
     factor_evidence_bridge=build_factor_evidence_bridge(
         image_evidence_review,local_asset_evidence,
         derived_signals.get("image_region_metrics") or {},
-        interaction_functional_audit)
+        interaction_functional_audit,design_freshness_evidence)
     packet["factor_evidence_bridge"]=factor_evidence_bridge
     derived_signals["factor_evidence_bridge"]=factor_evidence_bridge
     factor_review_packet=build_factor_review_packet(
@@ -1784,10 +1784,10 @@ def main():
                 "Use not_visible only when the specific evidence is genuinely insufficient. "
                 "For every answer, provide a concise evidence note. For every YES on a modern-design cue, "
                 "the note MUST contain Area: <named page area>; Measurement: <exact measured fields and values>. "
-                "Area must identify a page region actually present in the packet (header/navigation, hero, main content/services, gallery/portfolio, or footer/contact); put desktop/mobile in Measurement, not Area. "
+                "Area or Areas tags must identify page regions actually present in the packet (header/navigation, hero, main content/services, gallery/portfolio, or footer/contact); put desktop/mobile in Measurement, not Area. "
                 "A modern-design YES must also name a concrete pattern allowed by the gate and tie it to those measurements. Allowed patterns: asymmetric editorial grid or fluid/responsive typographic scale using clamp; variable font/axes or fluid typography using clamp; token-driven component variants or shared design tokens with interactive states; container queries/reflow or fluid grid with breakpoint-specific reflow; oklch, oklab, color-mix, or wide-gamut color; art-directed responsive imagery, layered full-bleed editorial composition, scroll-driven animation, or responsive editorial grid. "
                 "Ordinary coherence, counts, ratios, palettes, consistent styles, or responsive geometry alone are neutral measurements and do not satisfy the modern-pattern gate. If no listed pattern is directly supported by supplied measurements, answer not_visible; never invent a pattern. "
-                "For hero relevance, quote the exact local caption and connect it to the named business/service context; "
+                "For hero relevance, quote at least one exact local caption verbatim and connect it to the named business/service context. A YES/NO answer without a verbatim caption quote is invalid and will be retried; do not use NOT_VISIBLE when the supplied captions and service context are sufficient. "
                 "do not use filenames or alt text. For hero composition, cite both panel captions when available. "
                 "For hero_embedded_text_dominant, use the OCR text, per-word confidence, and measured word-box coverage. "
                 "If OCR contains readable, high-confidence words, evaluate whether the text is substantial and demonstrably "
@@ -1833,10 +1833,20 @@ def main():
                     attempt_justification=str(focused_parsed.get("design_freshness_justification") or "").strip()
                     if design_focus_requested and not attempt_justification:
                         raise ValueError("Focused design clarification omitted design_freshness_justification.")
-                    valid_ids=[cue_id for cue_id in focus_ids
-                        if str(attempt_answers.get(cue_id) or "").strip().casefold().replace(" ","_")
-                            in {"yes","no","not_visible"}
-                        and str(attempt_evidence.get(cue_id) or "").strip()]
+                    valid_ids=[]
+                    for cue_id in focus_ids:
+                        choice=str(attempt_answers.get(cue_id) or "").strip().casefold().replace(" ","_")
+                        note=str(attempt_evidence.get(cue_id) or "").strip()
+                        if choice not in {"yes","no","not_visible"} or not note:
+                            continue
+                        if (cue_id=="hero_business_relevance_mismatch"
+                                and choice in {"yes","no"}
+                                and not hero_imagery_evidence.has_quoted_caption_evidence(hero_text_packet,note)):
+                            # A semantic decision that is not linked to a verbatim
+                            # current-run caption is an incomplete answer, not a
+                            # valid NOT_VISIBLE result. Retry the focused request.
+                            continue
+                        valid_ids.append(cue_id)
                     if len(valid_ids)>len(focused_answers):
                         focused_answers={cue_id:attempt_answers[cue_id] for cue_id in valid_ids}
                         focused_evidence={cue_id:attempt_evidence[cue_id] for cue_id in valid_ids}
