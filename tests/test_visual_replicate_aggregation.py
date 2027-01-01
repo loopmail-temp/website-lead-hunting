@@ -56,7 +56,7 @@ class PervasiveDatedIdentityTests(unittest.TestCase):
     def test_exactly_30_point_discrepancy_uses_mean(self):
         winner = {
             "scorecard_validation_status": "valid",
-            "visual_opportunity_score": 81,
+            "visual_opportunity_score": 80,
             "factor_assessments": {"image_quality": {
                 "state": "assessed", "source": "screenshots",
                 "evidence": ("The mobile_mid screenshot shows a visibly pixelated project photo "
@@ -78,7 +78,7 @@ class PervasiveDatedIdentityTests(unittest.TestCase):
     def test_mean_policy_flags_large_disagreement_instead_of_selecting_highest(self):
         winner = {
             "scorecard_validation_status": "valid",
-            "visual_opportunity_score": 80,
+            "visual_opportunity_score": 81,
             "factor_assessments": {"image_quality": {
                 "state": "assessed", "source": "screenshots",
                 "evidence": ("The mobile_mid screenshot shows a visibly pixelated project photo "
