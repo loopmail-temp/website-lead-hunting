@@ -319,6 +319,7 @@ def _hero_clean_evidence_validation(derived_signals: dict, cue_answers: dict,
     reviewed = review.get("by_viewport") or {}
     relevance_note = str(cue_evidence.get("hero_business_relevance_mismatch") or "").casefold()
     supporting = {}
+    quoted_caption_refs = []
     for viewport in ("desktop", "mobile"):
         source = sources.get(viewport) or {}
         measured = reviewed.get(viewport) or {}
@@ -331,10 +332,22 @@ def _hero_clean_evidence_validation(derived_signals: dict, cue_answers: dict,
                 or measured.get("status") != "observed"
                 or not whole
                 or measured.get("ocr_status") != "complete"
-                or not isinstance(area, (int, float)) or area < 4
-                or str(whole.get("caption")).casefold() not in relevance_note):
+                or not isinstance(area, (int, float)) or area < 4):
             return {"status": "blocked", "reason": "desktop_mobile_hero_evidence_incomplete",
                     "viewport": viewport}
+        # The model's relevance rationale may quote the overlapping panel captions
+        # rather than repeat the whole-image caption. Link at least one verbatim
+        # current-run local caption to that rationale; validate both whole-image
+        # captions independently against the structured per-viewport evidence below.
+        for caption_item in source.get("captions") or []:
+            caption = str(caption_item.get("caption") or "").strip()
+            if (caption and caption_item.get("status") == "complete"
+                    and caption.casefold() in relevance_note):
+                quoted_caption_refs.append({
+                    "viewport": viewport,
+                    "region": str(caption_item.get("region") or "unknown"),
+                    "caption": caption,
+                })
         relevance = measured.get("service_relevance_evidence") or {}
         matched = relevance.get("matched_context_terms") or []
         if relevance.get("state") != "service_context_alignment_detected" or not matched:
@@ -348,6 +361,8 @@ def _hero_clean_evidence_validation(derived_signals: dict, cue_answers: dict,
             "ocr_status": measured.get("ocr_status"),
             "rendered_box_px": measured.get("rendered_box_px"),
         }
+    if not quoted_caption_refs:
+        return {"status": "blocked", "reason": "hero_relevance_note_not_linked_to_local_caption"}
     note = (
         "Current-run desktop and mobile hero regions were both rendered, locally captioned, "
         "OCR-processed, and measured against the page's service context. "
@@ -363,7 +378,8 @@ def _hero_clean_evidence_validation(derived_signals: dict, cue_answers: dict,
         "are not inferred from OCR/DOM/captions."
     )
     return {"status": "passed", "basis": "current_run_desktop_mobile_caption_ocr_dom_context",
-            "supporting_viewports": supporting, "evidence": note}
+            "supporting_viewports": supporting,
+            "rationale_caption_refs": quoted_caption_refs, "evidence": note}
 
 
 def apply_evidence_gates(replicates: list[dict], derived_signals: dict, interaction_evidence: dict | None = None) -> list[dict]:
