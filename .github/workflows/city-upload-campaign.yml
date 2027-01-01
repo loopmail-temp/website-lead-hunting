@@ -3,9 +3,10 @@ run-name: City campaign ${{ inputs.campaign_key || github.sha }} (${{ github.eve
 
 on:
   push:
-    branches: [git-chatgpt]
+    branches: [git-chatgpt, duckai-chatgpt]
     paths:
       - config/cities.csv
+      - .github/workflows/city-upload-campaign.yml
   schedule:
     - cron: "3-59/5 * * * *"
   workflow_dispatch:
