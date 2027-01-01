@@ -133,7 +133,7 @@ def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
         note = str(cue_evidence.get(cue) or "")
         found = set()
         area_labels = [match.group(1).strip() for match in
-                       re.finditer(r"\bArea\s*:\s*([^;\n]+)", note, re.I)]
+                       re.finditer(r"\bAreas?\s*:\s*([^;\n]+)", note, re.I)]
         for label_text in area_labels:
             label = label_text.casefold()
             for area, names in aliases.items():
