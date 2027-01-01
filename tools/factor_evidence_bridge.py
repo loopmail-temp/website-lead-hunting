@@ -8,7 +8,8 @@ from __future__ import annotations
 
 def build_factor_evidence_bridge(hero_review: dict, local_assets: dict,
                                  image_region_metrics: dict,
-                                 interaction_audit: dict | None = None) -> dict:
+                                 interaction_audit: dict | None = None,
+                                 design_freshness_evidence: dict | None = None) -> dict:
     hero_review = hero_review or {}
     local_assets = local_assets or {}
     image_region_metrics = image_region_metrics or {}
