@@ -2729,6 +2729,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                     1 for item in request_audit
                     if item.get("request_kind") == "final_cue_synthesis_recovery"
                 ),
+                "final_synthesis_completion_token_limit": FINAL_SYNTHESIS_COMPLETION_TOKENS,
                 "request_count": len(request_audit),
                 "requests": request_audit,
                 "image_payloads_sent": False,
