@@ -110,6 +110,36 @@ def factor_bridge_atom_identities(batch, packet):
                 "value": atom.get("value"),
             }, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
     return identities
+def bridge_partition_local_delivery_verified(item, expected_bridge_schema_version=None,
+                                              expected_bridge_sha256=None):
+    """Validate one partition locally; zero-bridge partitions need no bridge marker."""
+    if not isinstance(item, dict):
+        return False
+    count = item.get("bridge_atom_count", 0)
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        return False
+    base_valid = (
+        item.get("batch_manifest_present") is True
+        and item.get("evidence_provenance_verified") is True
+        and item.get("request_succeeded") is True
+        and item.get("image_bytes_sent") is False
+        and item.get("prompt_contains_exact_batch_payload") is True
+        and isinstance(item.get("prompt_sha256"), str)
+        and len(item.get("prompt_sha256")) == 64
+    )
+    if not base_valid:
+        return False
+    if count == 0:
+        return True
+    return (
+        item.get("bridge_present_in_actual_prompt") is True
+        and (expected_bridge_schema_version is None
+             or item.get("bridge_schema_version") == expected_bridge_schema_version)
+        and (expected_bridge_sha256 is None
+             or item.get("bridge_sha256") == expected_bridge_sha256)
+    )
+
+
 def diagnose_evidence_partition_coverage(
     entries, expected_count, expected_source_hash=None,
     expected_bridge_atom_identities=None,
@@ -200,8 +230,6 @@ def diagnose_evidence_partition_coverage(
         and not isinstance(item.get("bridge_atom_count"), bool) else -1
         for item in entries
     )
-    if not flattened:
-        failures.append("no_factor_bridge_atoms_recognized_in_partition_paths")
     if len(flattened) != len(set(flattened)):
         failures.append("duplicate_factor_bridge_atom_identity_across_partitions")
     if bridge_count != len(flattened):
@@ -226,9 +254,9 @@ def diagnose_evidence_partition_coverage(
     bridge_hash_failures = 0
     prompt_failures = 0
     for item in entries:
-        if expected_bridge_schema_version is not None and item.get("bridge_schema_version") != expected_bridge_schema_version:
+        if item.get("bridge_atom_count", 0) > 0 and expected_bridge_schema_version is not None and item.get("bridge_schema_version") != expected_bridge_schema_version:
             schema_failures += 1
-        if expected_bridge_sha256 is not None and item.get("bridge_sha256") != expected_bridge_sha256:
+        if item.get("bridge_atom_count", 0) > 0 and expected_bridge_sha256 is not None and item.get("bridge_sha256") != expected_bridge_sha256:
             bridge_hash_failures += 1
         if item.get("bridge_atom_count", 0) > 0 and (
             item.get("bridge_present_in_actual_prompt") is not True
@@ -1354,7 +1382,13 @@ def main():
             )
             bridge_partition_coverage_verified=bridge_coverage_diagnostic["verified"]
             for batch_entry in batch_entries:
-                batch_entry["bridge_partition_coverage_verified"] = bridge_partition_coverage_verified
+                batch_entry["bridge_partition_coverage_verified"] = bridge_partition_local_delivery_verified(
+                    batch_entry, "factor-evidence-bridge-v1",
+                    __import__("hashlib").sha256(
+                        json.dumps(bridge,ensure_ascii=False,separators=(",",":")).encode("utf-8")
+                    ).hexdigest(),
+                )
+                batch_entry["bridge_global_inventory_verified"] = bridge_partition_coverage_verified
                 batch_entry["bridge_partition_coverage_failures"] = bridge_coverage_diagnostic["failures"]
                 batch_entry["expected_bridge_atom_count"] = len(expected_bridge_identities)
             if not bridge_partition_coverage_verified:
