@@ -17,6 +17,8 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn("prompt_tokens + FINAL_SYNTHESIS_COMPLETION_TOKENS", adapter)
         self.assertIn("api_key, prompt, FINAL_SYNTHESIS_COMPLETION_TOKENS, request_kind=\"final_cue_synthesis\"", adapter)
         self.assertIn("request_kind=\"final_cue_synthesis_recovery\"", adapter)
+        self.assertIn('enriched["factor_evidence"] = {"factor_evidence_bridge": bridge}', adapter)
+        self.assertIn("synthesis_prompt_builder=build_synthesis_prompt_with_bridge", adapter)
 
     def test_scoped_synthesis_recovery_requires_complete_prompt_and_bridge(self):
         bridge = {"schema_version": "factor-evidence-bridge-v1", "atoms": [{"cue_id": "dated_design", "value": "measured CSS evidence"}]}
@@ -29,8 +31,8 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
             "factor_evidence": {"factor_evidence_bridge": bridge},
         }
         prompt = (
-            "BOUNDED SYNTHESIS INVENTORY REPAIR: return only the requested cue inventory.\\n"
-            "EVIDENCE PACKET:\\n"
+            "BOUNDED SYNTHESIS INVENTORY REPAIR: return only the requested cue inventory.\n"
+            "EVIDENCE PACKET:\n"
             + __import__("json").dumps(packet, ensure_ascii=False, separators=(",", ":"))
         )
         accepted = validate_scoped_synthesis_recovery_prompt(prompt)
@@ -41,7 +43,7 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         without_bridge = dict(packet)
         without_bridge["factor_evidence"] = {}
         rejected = validate_scoped_synthesis_recovery_prompt(
-            "BOUNDED SYNTHESIS INVENTORY REPAIR:\\nEVIDENCE PACKET:\\n"
+            "BOUNDED SYNTHESIS INVENTORY REPAIR:\nEVIDENCE PACKET:\n"
             + __import__("json").dumps(without_bridge, separators=(",", ":"))
         )
         self.assertFalse(rejected["valid"])
@@ -264,7 +266,7 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
             "batch_manifest_present": False, "evidence_provenance_verified": False,
             "request_succeeded": True, "image_bytes_sent": False,
             "partition_status": "not_applicable", "bridge_atom_count": 0,
-            "bridge_present_in_actual_prompt": False,
+            "bridge_present_in_actual_prompt": True,
             "bridge_partition_coverage_verified": True,
             "prompt_contains_complete_compact_packet": True,
             "synthesis_output_validated": True,
