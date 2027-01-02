@@ -463,6 +463,8 @@ def derive_factor_bridge_delivery_verified(delivery_entries, replicate_records):
             or synthesis.get("bridge_partition_coverage_verified") is not True
             or synthesis.get("prompt_contains_complete_compact_packet") is not True
             or synthesis.get("bridge_present_in_actual_prompt") is not True
+            or synthesis.get("bridge_schema_version") != "factor-evidence-bridge-v1"
+            or synthesis.get("bridge_sha256") != next(iter(bridge_hashes))
             or synthesis.get("synthesis_output_validated") is not True
             or (synthesis.get("finish_reason") == "length" and not recovery_entries)
         ):
@@ -473,6 +475,8 @@ def derive_factor_bridge_delivery_verified(delivery_entries, replicate_records):
                 recovery.get("request_succeeded") is not True
                 or recovery.get("partition_status") != "not_applicable"
                 or recovery.get("bridge_present_in_actual_prompt") is not True
+                or recovery.get("bridge_schema_version") != "factor-evidence-bridge-v1"
+                or recovery.get("bridge_sha256") != next(iter(bridge_hashes))
                 or recovery.get("bridge_partition_coverage_verified") is not True
                 or recovery.get("prompt_contains_complete_compact_packet") is not True
                 or recovery.get("synthesis_output_validated") is not True
