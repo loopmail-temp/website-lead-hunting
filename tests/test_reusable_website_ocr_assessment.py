@@ -155,6 +155,105 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('payload,_=text_only_post(nim_api_key', source)
         self.assertIn('args.output=args.output/"report.json"', source)
 
+    def test_valid_37_partition_inventory_ignores_focused_factor_manifest_absence(self):
+        from run_website_ocr_assessment import (
+            bridge_partition_local_delivery_verified,
+            derive_factor_bridge_delivery_verified,
+        )
+
+        expected = [f"bridge-atom-{index:02d}" for index in range(58)]
+        allocations = {31: 4, 32: 1, 33: 9, 34: 32, 35: 12}
+        cursor = 0
+        delivery_entries = []
+        bridge_sha = "b" * 64
+        for batch_index in range(37):
+            count = allocations.get(batch_index, 0)
+            identities = expected[cursor:cursor + count]
+            cursor += count
+            delivery_entries.append({
+                "request_kind": "evidence_batch_analysis", "replicate": 1,
+                "batch_index": batch_index, "batch_count": 37,
+                "sub_batch_path": [], "source_packet_sha256": "a" * 64,
+                "batch_manifest_present": True, "evidence_provenance_verified": True,
+                "request_succeeded": True, "image_bytes_sent": False,
+                "partition_status": "terminal", "bridge_atom_count": len(identities),
+                "bridge_atom_paths": identities,
+                "bridge_schema_version": "factor-evidence-bridge-v1",
+                "bridge_sha256": bridge_sha,
+                "bridge_present_in_actual_prompt": bool(identities),
+                "prompt_contains_exact_batch_payload": True,
+                "prompt_sha256": f"{batch_index:064x}",
+                "bridge_partition_coverage_verified": True,
+            })
+        self.assertEqual(cursor, 58)
+
+        # Focused requests are valid text-only requests but intentionally have no
+        # batch manifest, partition path, or assigned bridge atoms.
+        focused = {
+            "request_kind": "focused_required_factor_evidence", "replicate": 1,
+            "batch_manifest_present": False, "evidence_provenance_verified": False,
+            "request_succeeded": True, "image_bytes_sent": False,
+            "partition_status": "not_applicable", "bridge_atom_count": 0,
+            "bridge_present_in_actual_prompt": True,
+            "bridge_partition_coverage_verified": False,
+            "prompt_sha256": "c" * 64,
+        }
+        self.assertFalse(bridge_partition_local_delivery_verified(focused))
+
+        # Synthesis has its own prompt contract; it consumes the validated batch
+        # findings and need not repeat the bridge or pretend to be a batch.
+        delivery_entries.append({
+            "request_kind": "final_cue_synthesis", "replicate": 1,
+            "batch_manifest_present": False, "evidence_provenance_verified": False,
+            "request_succeeded": True, "image_bytes_sent": False,
+            "partition_status": "not_applicable", "bridge_atom_count": 0,
+            "bridge_present_in_actual_prompt": False,
+            "bridge_partition_coverage_verified": True,
+            "prompt_sha256": "d" * 64,
+        })
+        delivery_entries.append(focused)
+
+        coverage = {
+            "verified": True, "expected_bridge_atom_count": 58,
+            "bridge_atom_count": 58, "expected_bridge_atom_inventory_matches": True,
+            "missing_expected_bridge_atom_count": 0, "unexpected_bridge_atom_count": 0,
+            "duplicate_bridge_atom_identity_count": 0,
+        }
+        replicate_records = [{
+            "replicate": 1,
+            "evidence_delivery_audit": {
+                "bridge_present_in_actual_prompt": True,
+                "bridge_partition_coverage_verified": True,
+                "bridge_schema_version": "factor-evidence-bridge-v1",
+                "bridge_sha256": bridge_sha,
+                "bridge_atom_count": 58, "expected_bridge_atom_count": 58,
+                "coverage_diagnostic": coverage,
+            },
+        }]
+        self.assertTrue(derive_factor_bridge_delivery_verified(
+            delivery_entries, replicate_records
+        ))
+
+        # Focused-factor audit state cannot weaken or satisfy the partition gate.
+        focused["bridge_partition_coverage_verified"] = False
+        focused["batch_manifest_present"] = False
+        self.assertTrue(derive_factor_bridge_delivery_verified(
+            delivery_entries, replicate_records
+        ))
+
+        # A genuine evidence-batch local failure must still fail closed.
+        broken_batch = [dict(item) for item in delivery_entries]
+        broken_batch[34]["prompt_contains_exact_batch_payload"] = False
+        self.assertFalse(derive_factor_bridge_delivery_verified(
+            broken_batch, replicate_records
+        ))
+
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn('elif request_kind=="focused_required_factor_evidence":', source)
+        self.assertIn('"Focused context:" in str(prompt)', source)
+        self.assertIn('"Cue definitions to answer:" in str(prompt)', source)
+        self.assertIn("Focused NIM response omitted valid cue answers/evidence", source)
+
     def test_bridge_inventory_63_vs_58_keeps_zero_atom_partitions_locally_valid(self):
         from run_website_ocr_assessment import (
             bridge_partition_local_delivery_verified,
