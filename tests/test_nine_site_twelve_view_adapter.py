@@ -13,6 +13,57 @@ from nine_site_twelve_view_adapter import (
 )
 
 
+
+class _FakeNavigationPage:
+    def __init__(self, outcomes):
+        self.outcomes = list(outcomes)
+        self.calls = []
+        self.waits = []
+
+    async def goto(self, url, *, wait_until, timeout):
+        self.calls.append((url, wait_until, timeout))
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    async def wait_for_timeout(self, milliseconds):
+        self.waits.append(milliseconds)
+
+
+def test_navigation_retries_transient_timeout_then_loads():
+    import asyncio
+
+    class TimeoutError(Exception):
+        pass
+
+    page = _FakeNavigationPage([TimeoutError("temporary stall"), type("Response", (), {"status": 200})()])
+    result = asyncio.run(adapter.navigate_with_retries(page, "https://example.org/"))
+    assert result["status"] == "loaded"
+    assert result["attempt_count"] == 2
+    assert [call[2] for call in page.calls] == [30000, 45000]
+    assert page.waits == [1500]
+    assert result["attempts"][0]["outcome"] == "timeout"
+    assert result["attempts"][1]["http_status"] == 200
+
+
+def test_navigation_fails_closed_after_bounded_timeout_retries():
+    import asyncio
+    import pytest
+
+    class TimeoutError(Exception):
+        pass
+
+    page = _FakeNavigationPage([
+        TimeoutError("first"), TimeoutError("second"), TimeoutError("third")
+    ])
+    with pytest.raises(RuntimeError, match="Document navigation failed after 3 attempt"):
+        asyncio.run(adapter.navigate_with_retries(page, "https://example.org/"))
+    assert [call[2] for call in page.calls] == [30000, 45000, 60000]
+    assert page.waits == [1500, 3000]
+
+
+
 def test_exact_twelve_view_contract():
     assert len(VIEWS) == 12
     assert len(set(VIEWS)) == 12
