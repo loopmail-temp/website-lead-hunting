@@ -163,11 +163,15 @@ def test_navigation_fails_closed_after_bounded_timeout_retries():
         pass
 
     page = _FakeNavigationPage([
-        TimeoutError("first"), TimeoutError("second"), TimeoutError("third")
+        TimeoutError("first"), TimeoutError("second"), TimeoutError("third"),
+        TimeoutError("commit did not return a response"),
     ])
-    with pytest.raises(RuntimeError, match="Document navigation failed after 3 attempt"):
+    with pytest.raises(RuntimeError, match="verified-commit fallback"):
         asyncio.run(adapter.navigate_with_retries(page, "https://example.org/"))
-    assert [call[2] for call in page.calls] == [30000, 45000, 60000]
+    assert [call[1] for call in page.calls] == [
+        "domcontentloaded", "domcontentloaded", "domcontentloaded", "commit"
+    ]
+    assert [call[2] for call in page.calls] == [30000, 45000, 60000, 30000]
     assert page.waits == [1500, 3000]
 
 
