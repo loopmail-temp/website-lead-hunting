@@ -1,12 +1,69 @@
 import ast
 import unittest
 from pathlib import Path
-from run_website_ocr_assessment import set_partition_audit_status
+from run_website_ocr_assessment import (
+    set_partition_audit_status,
+    validate_scoped_synthesis_recovery_prompt,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "tools" / "run_website_ocr_assessment.py"
 
 class ReusableWebsiteAssessmentTests(unittest.TestCase):
+    def test_final_synthesis_uses_16384_completion_budget_and_preflights_it(self):
+        adapter = (ROOT / "tools" / "nim_text_evidence_adapter.py").read_text(encoding="utf-8")
+        self.assertIn("FINAL_SYNTHESIS_COMPLETION_TOKENS = 16_384", adapter)
+        self.assertIn("synthesis_completion_tokens=FINAL_SYNTHESIS_COMPLETION_TOKENS", adapter)
+        self.assertIn("prompt_tokens + FINAL_SYNTHESIS_COMPLETION_TOKENS", adapter)
+        self.assertIn("api_key, prompt, FINAL_SYNTHESIS_COMPLETION_TOKENS, request_kind=\"final_cue_synthesis\"", adapter)
+        self.assertIn("request_kind=\"final_cue_synthesis_recovery\"", adapter)
+
+    def test_scoped_synthesis_recovery_requires_complete_prompt_and_bridge(self):
+        bridge = {"schema_version": "factor-evidence-bridge-v1", "atoms": [{"cue_id": "dated_design", "value": "measured CSS evidence"}]}
+        packet = {
+            "scoped_recovery": True,
+            "expected_cue_ids": ["dated_design", "hero_media"],
+            "source_packet_sha256": "a" * 64,
+            "batch_results": [[0, [["dated_design", "$.factor_evidence", "CSS measurements", "dom"]]]],
+            "finding_count": 1,
+            "factor_evidence": {"factor_evidence_bridge": bridge},
+        }
+        prompt = (
+            "BOUNDED SYNTHESIS INVENTORY REPAIR: return only the requested cue inventory.\\n"
+            "EVIDENCE PACKET:\\n"
+            + __import__("json").dumps(packet, ensure_ascii=False, separators=(",", ":"))
+        )
+        accepted = validate_scoped_synthesis_recovery_prompt(prompt)
+        self.assertTrue(accepted["valid"], accepted)
+        self.assertEqual(accepted["cue_count"], 2)
+        self.assertEqual(accepted["finding_count"], 1)
+
+        without_bridge = dict(packet)
+        without_bridge["factor_evidence"] = {}
+        rejected = validate_scoped_synthesis_recovery_prompt(
+            "BOUNDED SYNTHESIS INVENTORY REPAIR:\\nEVIDENCE PACKET:\\n"
+            + __import__("json").dumps(without_bridge, separators=(",", ":"))
+        )
+        self.assertFalse(rejected["valid"])
+
+    def test_recovery_focused_and_batch_repair_have_separate_request_contracts(self):
+        source = RUNNER.read_text(encoding="utf-8")
+        recovery = source.index('elif request_kind=="final_cue_synthesis_recovery":')
+        focused = source.index('elif request_kind=="focused_required_factor_evidence":', recovery)
+        batch_repair = source.index('elif request_kind=="evidence_batch_output_repair":', focused)
+        self.assertLess(recovery, focused)
+        self.assertLess(focused, batch_repair)
+        recovery_block = source[recovery:focused]
+        focused_block = source[focused:batch_repair]
+        self.assertIn("validate_scoped_synthesis_recovery_prompt(prompt)", recovery_block)
+        self.assertIn("bridge_global_inventory_verified", recovery_block)
+        self.assertNotIn("batch_manifest_present=True", recovery_block)
+        self.assertIn('"Focused context:" in str(prompt)', focused_block)
+        self.assertIn('"Cue definitions to answer:" in str(prompt)', focused_block)
+        self.assertIn("expected_model_json in repair_text", source)
+        self.assertIn("synthesis_output_validated", source)
+        self.assertIn("finish_reason", source)
+
     def test_runner_is_parameterized_and_not_site_hard_coded(self):
         source = RUNNER.read_text(encoding="utf-8")
         tree = ast.parse(source)
@@ -209,6 +266,9 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
             "partition_status": "not_applicable", "bridge_atom_count": 0,
             "bridge_present_in_actual_prompt": False,
             "bridge_partition_coverage_verified": True,
+            "prompt_contains_complete_compact_packet": True,
+            "synthesis_output_validated": True,
+            "finish_reason": "stop",
             "prompt_sha256": "d" * 64,
         })
         delivery_entries.append(focused)
