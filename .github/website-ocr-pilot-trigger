@@ -3,4 +3,4 @@ Target URL: https://www.andersonorchard.com/
 NIM model: nvidia/nemotron-3-ultra-550b-a55b
 Replicates: 1
 Capture audit only: false
-# authorized-single-replicate-after-131072-token-budget-2027-01-02-v10
+# authorized-single-replicate-after-stale-budget-test-fix-2027-01-02-v11
