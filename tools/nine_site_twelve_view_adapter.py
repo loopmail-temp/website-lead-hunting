@@ -713,25 +713,35 @@ async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> 
         await context.close()
 
 
-async def navigate_with_retries(page, url: str, *, timeouts=(30000, 45000, 60000)) -> dict:
-    """Retry transient document-navigation timeouts without weakening URL/TLS checks.
+async def navigate_with_retries(
+    page, url: str, *, timeouts=(30000, 45000, 60000),
+    commit_timeout_ms=30000, readiness_timeout_ms=15000,
+) -> dict:
+    """Navigate normally, then allow only a verified committed and parsed HTML document.
 
-    A successful navigation must still reach DOMContentLoaded. The helper never
-    treats a committed response or an HTTP error as a successful document load.
+    Commit alone is never accepted: fallback requires a successful main-frame
+    HTML response, safe matching final URL, and an interactive/complete DOM.
     """
     attempts = []
     for attempt, timeout_ms in enumerate(timeouts, start=1):
         try:
-            response = await page.goto(
-                url, wait_until="domcontentloaded", timeout=timeout_ms
-            )
+            response = await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+            if response is None:
+                raise RuntimeError("DOMContentLoaded navigation returned no document response.")
+            status = int(response.status)
+            content_type = str(response.headers.get("content-type", "")).lower()
+            if not (200 <= status < 300):
+                raise RuntimeError(f"Document response returned HTTP {status}.")
+            if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+                raise RuntimeError(f"Document response is not HTML: {content_type[:120]}")
+            safe_http_url(response.url)
             return {
-                "status": "loaded",
+                "status": "loaded", "completion_mode": "domcontentloaded",
                 "attempt_count": attempt,
                 "attempts": attempts + [{
                     "attempt": attempt, "timeout_ms": timeout_ms,
-                    "outcome": "domcontentloaded",
-                    "http_status": getattr(response, "status", None),
+                    "outcome": "domcontentloaded", "http_status": status,
+                    "content_type": content_type[:160],
                 }],
             }
         except Exception as exc:
@@ -739,18 +749,70 @@ async def navigate_with_retries(page, url: str, *, timeouts=(30000, 45000, 60000
             attempts.append({
                 "attempt": attempt, "timeout_ms": timeout_ms,
                 "outcome": "timeout" if is_timeout else "navigation_error",
-                "error_type": type(exc).__name__,
-                "error": str(exc)[:500],
+                "error_type": type(exc).__name__, "error": str(exc)[:500],
             })
-            if not is_timeout or attempt == len(timeouts):
+            if not is_timeout:
                 raise RuntimeError(
-                    "Document navigation failed after "
-                    + str(attempt)
-                    + " attempt(s): "
-                    + json.dumps(attempts, ensure_ascii=False)
+                    "Document navigation failed: " + json.dumps(attempts, ensure_ascii=False)
                 ) from exc
-            await page.wait_for_timeout(1500 * attempt)
-    raise RuntimeError("Document navigation exhausted its retry policy.")
+            if attempt < len(timeouts):
+                await page.wait_for_timeout(1500 * attempt)
+
+    # Commit is a bounded fallback only. Verify the returned response and parsed DOM.
+    try:
+        response = await page.goto(url, wait_until="commit", timeout=commit_timeout_ms)
+        if response is None:
+            raise RuntimeError("Commit fallback returned no main document response.")
+        request = response.request
+        if not request.is_navigation_request() or request.resource_type != "document":
+            raise RuntimeError("Commit fallback response is not a main document navigation.")
+        if response.frame != page.main_frame:
+            raise RuntimeError("Commit fallback response belongs to a non-main frame.")
+        status = int(response.status)
+        if not (200 <= status < 300):
+            raise RuntimeError(f"Commit fallback document returned HTTP {status}.")
+        content_type = str(response.headers.get("content-type", "")).lower()
+        if "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+            raise RuntimeError(f"Commit fallback response is not HTML: {content_type[:120]}")
+        response_url = safe_http_url(response.url)
+        final_url = safe_http_url(page.url)
+        if final_url != response_url:
+            raise RuntimeError(f"Committed response URL does not match active page URL: {response_url} != {final_url}")
+        await page.wait_for_function(
+            "() => document.readyState === 'interactive' || document.readyState === 'complete'",
+            timeout=readiness_timeout_ms,
+        )
+        readiness = await page.evaluate("""() => ({
+            ready_state: document.readyState,
+            has_document_element: !!document.documentElement,
+            has_body: !!document.body,
+            title: document.title || ""
+        })""")
+        if readiness.get("ready_state") not in {"interactive", "complete"}:
+            raise RuntimeError(f"Document did not reach a parsed readiness state: {readiness}")
+        if not readiness.get("has_document_element") or not readiness.get("has_body"):
+            raise RuntimeError(f"Committed HTML document is structurally incomplete: {readiness}")
+        return {
+            "status": "loaded", "completion_mode": "verified_commit_and_interactive_dom",
+            "attempt_count": len(timeouts) + 1,
+            "attempts": attempts + [{
+                "attempt": len(timeouts) + 1, "timeout_ms": commit_timeout_ms,
+                "outcome": "verified_commit_and_interactive_dom",
+                "http_status": status, "content_type": content_type[:160],
+                "response_url": response_url, "readiness": readiness,
+                "readiness_timeout_ms": readiness_timeout_ms,
+            }],
+        }
+    except Exception as exc:
+        attempts.append({
+            "attempt": len(timeouts) + 1, "timeout_ms": commit_timeout_ms,
+            "outcome": "commit_fallback_rejected",
+            "error_type": type(exc).__name__, "error": str(exc)[:700],
+        })
+        raise RuntimeError(
+            "Document navigation failed after DOMContentLoaded retries and verified-commit fallback: "
+            + json.dumps(attempts, ensure_ascii=False)
+        ) from exc
 
 
 async def capture_viewport(browser, url: str, viewport_name: str, output: Path) -> dict:
