@@ -1197,7 +1197,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         evidence = {
             "legacy_navigation_controls_desktop": "Area: header navigation; Measurement: image-based dropdown arrows on 4 controls.",
             "legacy_navigation_controls_mobile": "Area: header navigation; Measurement: sprite-based navigation controls repeated on 4 menu items.",
-            "visual_inconsistency_desktop": "Area: main content; Measurement: image-sliced navigation treatment is repeated in the same menu component.",
+            "visual_inconsistency_desktop": "Area: header navigation; Measurement: image-sliced navigation treatment is repeated in the same menu component.",
         }
         dims = {
             "component_consistency": {"status": "evidence_available",
