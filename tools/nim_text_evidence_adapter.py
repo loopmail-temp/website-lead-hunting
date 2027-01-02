@@ -2205,10 +2205,11 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         )
         from nim_cue_partitioning import evidence_atom_usage_report
         global CURRENT_EXPECTED_BRIDGE_ATOM_IDENTITIES
+        resolved_batch_source_packet = resolve_evidence_references(batch_source_packet)
         expected_bridge_identities = [
             identity
             for batch in batches
-            for identity in _factor_bridge_atom_identities(batch, batch_source_packet)
+            for identity in _factor_bridge_atom_identities(batch, resolved_batch_source_packet)
         ]
         if not expected_bridge_identities:
             raise ValueError(
