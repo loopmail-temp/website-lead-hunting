@@ -30,6 +30,7 @@ TEXT_MODEL = os.environ.get(
 ).strip()
 # Evidence extraction needs only a compact completion for <=16 short observations.
 EVIDENCE_BATCH_COMPLETION_TOKENS = 4_096
+FINAL_SYNTHESIS_COMPLETION_TOKENS = 16_384
 EVIDENCE_BATCH_MAX_PROMPT_TOKENS = 65_536
 EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS = 1_024
 EVIDENCE_BATCH_MAX_ATOMS = 32
@@ -2245,7 +2246,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             retry_focus=CURRENT_PACKET.get("conditional_retry_focus_factors") or [],
             max_request_tokens=max_request_tokens,
             batch_completion_tokens=EVIDENCE_BATCH_COMPLETION_TOKENS,
-            synthesis_completion_tokens=8192,
+            synthesis_completion_tokens=FINAL_SYNTHESIS_COMPLETION_TOKENS,
             batch_prompt_builder=scoped_prompt_builder,
             synthesis_prompt_builder=build_synthesis_prompt,
             messages_builder=build_text_only_messages,
@@ -2572,14 +2573,14 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             retry_focus = CURRENT_PACKET.get("conditional_retry_focus_factors") or []
             prompt = build_synthesis_prompt(synthesis_input, retry_focus, _cue_prompt)
             prompt_tokens = count_chat_template_tokens(tokenizer, build_text_only_messages(prompt))
-            total_request_tokens = prompt_tokens + 8192
+            total_request_tokens = prompt_tokens + FINAL_SYNTHESIS_COMPLETION_TOKENS
             if total_request_tokens > max_request_tokens:
                 raise ValueError(
                     f"Final synthesis exact prompt preflight exceeded the {max_request_tokens}-token total request budget "
                     f"({total_request_tokens}); no evidence will be truncated."
                 )
             payload, response_text = _post_text(
-                api_key, prompt, 8192, request_kind="final_cue_synthesis"
+                api_key, prompt, FINAL_SYNTHESIS_COMPLETION_TOKENS, request_kind="final_cue_synthesis"
             )
             duplicate_ids = []
             expected_id_set = set(synthesis_input.get("expected_cue_ids") or [])
@@ -2622,6 +2623,13 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             ]
             scoped["finding_count"] = sum(len(row[1]) for row in scoped["batch_results"])
             scoped["scoped_recovery"] = True
+            # Recovery keeps the complete compact bridge contract alongside the
+            # cue-filtered batch findings; it is not a partition-local request.
+            factor_evidence = CURRENT_PACKET.get("factor_evidence") or {}
+            bridge = factor_evidence.get("factor_evidence_bridge") if isinstance(factor_evidence, dict) else None
+            if not isinstance(bridge, dict) or bridge.get("schema_version") != "factor-evidence-bridge-v1":
+                raise ValueError("Synthesis recovery is missing the validated compact factor bridge.")
+            scoped["factor_evidence"] = {"factor_evidence_bridge": bridge}
             if isinstance(original_result, dict):
                 scoped["original_synthesis"] = {
                     "cue_answers": original_result.get("cue_answers") or {},
@@ -2641,10 +2649,11 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                 )
             )
             prompt_tokens = count_chat_template_tokens(tokenizer, build_text_only_messages(prompt))
-            if prompt_tokens + 8192 > max_request_tokens:
+            if prompt_tokens + FINAL_SYNTHESIS_COMPLETION_TOKENS > max_request_tokens:
                 raise ValueError("Bounded synthesis repair exceeded the exact request token budget.")
             payload, response_text = _post_text(
-                api_key, prompt, 8192, request_kind="final_cue_synthesis_recovery"
+                api_key, prompt, FINAL_SYNTHESIS_COMPLETION_TOKENS,
+                request_kind="final_cue_synthesis_recovery"
             )
             recovery_duplicate_ids = []
             recovery_id_set = repair_set
