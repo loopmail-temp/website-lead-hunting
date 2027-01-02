@@ -28,6 +28,21 @@ MODEL_ALIAS={MODEL:MODEL,"private/"+MODEL:MODEL}
 REQUEST_LOG=[]
 REPLICATE_MULTICALL_AUDITS=[]
 
+def audit_text_only_post_result(post_result, audit_entry, audit_entries):
+    """Audit the payload/text tuple returned by the text-only NIM transport."""
+    if not isinstance(post_result, tuple) or len(post_result) != 2:
+        raise TypeError("Text-only NIM transport must return (payload, response_text).")
+    payload, response_text = post_result
+    if not isinstance(payload, dict) or not isinstance(response_text, str):
+        raise TypeError("Text-only NIM transport returned an invalid payload/text pair.")
+    audit_entry["request_succeeded"] = True
+    choice = (payload.get("choices") or [{}])[0]
+    audit_entry["finish_reason"] = choice.get("finish_reason")
+    audit_entry["completion_tokens"] = (payload.get("usage") or {}).get("completion_tokens")
+    audit_entries.append(audit_entry)
+    return payload, response_text
+
+
 def factor_bridge_atom_identities(batch, packet):
     """Identify bridge atoms in the production factor-oriented packet and canonical registry."""
     packet = packet or {}
@@ -1673,13 +1688,10 @@ def main():
             "image_bytes_sent":False,
             "partition_status":"attempted" if request_kind=="evidence_batch_analysis" else "not_applicable",
         }
-        response=original_post_text(api_key,prompt,max_tokens,state,assets,request_kind=request_kind)
-        audit_entry["request_succeeded"]=True
-        choice=(response.get("choices") or [{}])[0]
-        audit_entry["finish_reason"]=choice.get("finish_reason")
-        audit_entry["completion_tokens"]=(response.get("usage") or {}).get("completion_tokens")
-        NIM_EVIDENCE_DELIVERY_AUDIT.append(audit_entry)
-        return response
+        post_result=original_post_text(api_key,prompt,max_tokens,state,assets,request_kind=request_kind)
+        return audit_text_only_post_result(
+            post_result, audit_entry, NIM_EVIDENCE_DELIVERY_AUDIT
+        )
     adapter._post_text=audited_text_only_post
 
     def update_partition_audit_status(batch, status):
