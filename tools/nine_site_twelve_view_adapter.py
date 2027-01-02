@@ -713,6 +713,46 @@ async def audit_bootstrap_interaction(browser, url: str, viewport_name: str) -> 
         await context.close()
 
 
+async def navigate_with_retries(page, url: str, *, timeouts=(30000, 45000, 60000)) -> dict:
+    """Retry transient document-navigation timeouts without weakening URL/TLS checks.
+
+    A successful navigation must still reach DOMContentLoaded. The helper never
+    treats a committed response or an HTTP error as a successful document load.
+    """
+    attempts = []
+    for attempt, timeout_ms in enumerate(timeouts, start=1):
+        try:
+            response = await page.goto(
+                url, wait_until="domcontentloaded", timeout=timeout_ms
+            )
+            return {
+                "status": "loaded",
+                "attempt_count": attempt,
+                "attempts": attempts + [{
+                    "attempt": attempt, "timeout_ms": timeout_ms,
+                    "outcome": "domcontentloaded",
+                    "http_status": getattr(response, "status", None),
+                }],
+            }
+        except Exception as exc:
+            is_timeout = type(exc).__name__ == "TimeoutError"
+            attempts.append({
+                "attempt": attempt, "timeout_ms": timeout_ms,
+                "outcome": "timeout" if is_timeout else "navigation_error",
+                "error_type": type(exc).__name__,
+                "error": str(exc)[:500],
+            })
+            if not is_timeout or attempt == len(timeouts):
+                raise RuntimeError(
+                    "Document navigation failed after "
+                    + str(attempt)
+                    + " attempt(s): "
+                    + json.dumps(attempts, ensure_ascii=False)
+                ) from exc
+            await page.wait_for_timeout(1500 * attempt)
+    raise RuntimeError("Document navigation exhausted its retry policy.")
+
+
 async def capture_viewport(browser, url: str, viewport_name: str, output: Path) -> dict:
     dimensions = VIEWPORTS[viewport_name]
     if viewport_name == "mobile":
@@ -814,7 +854,8 @@ async def capture_viewport(browser, url: str, viewport_name: str, output: Path) 
         _record_network_event(network_audit, "console_errors", {"message": message.text[:500]})
         if message.type == "error" else None
     ))
-    await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+    navigation_audit = await navigate_with_retries(page, url)
+    network_audit["document_navigation"] = navigation_audit
     await page.wait_for_timeout(900)
     observer_installation = await page.evaluate("""() => {
       const state = window.__layoutAudit;
