@@ -320,6 +320,48 @@ def verify_expected_bridge_inventory_metadata(multicall_audit, expected_identiti
     )
 
 
+def validate_scoped_synthesis_recovery_prompt(prompt):
+    """Validate the bounded synthesis-recovery contract without treating it as a partition."""
+    marker = "EVIDENCE PACKET:\\n"
+    prompt = str(prompt or "")
+    if marker not in prompt:
+        return {"valid": False, "reason": "missing_evidence_packet"}
+    try:
+        packet = json.loads(prompt.rsplit(marker, 1)[1])
+    except Exception:
+        return {"valid": False, "reason": "invalid_evidence_packet_json"}
+    factor_evidence = packet.get("factor_evidence") or {}
+    bridge = factor_evidence.get("factor_evidence_bridge") if isinstance(factor_evidence, dict) else None
+    source_hash = packet.get("source_packet_sha256")
+    cue_ids = packet.get("expected_cue_ids")
+    batch_results = packet.get("batch_results")
+    valid = bool(
+        "BOUNDED SYNTHESIS INVENTORY REPAIR:" in prompt
+        and packet.get("scoped_recovery") is True
+        and isinstance(cue_ids, list) and cue_ids
+        and len(cue_ids) == len(set(cue_ids))
+        and isinstance(batch_results, list) and batch_results
+        and isinstance(source_hash, str)
+        and __import__("re").fullmatch(r"[0-9a-f]{64}", source_hash)
+        and isinstance(bridge, dict)
+        and bridge.get("schema_version") == "factor-evidence-bridge-v1"
+        and json.dumps(bridge, ensure_ascii=False, separators=(",", ":")) in prompt
+        and isinstance(packet.get("finding_count"), int)
+        and packet.get("finding_count") == sum(
+            len(row[1]) for row in batch_results
+            if isinstance(row, list) and len(row) == 2 and isinstance(row[1], list)
+        )
+    )
+    return {
+        "valid": valid,
+        "reason": None if valid else "scoped_synthesis_recovery_contract_invalid",
+        "cue_count": len(cue_ids) if isinstance(cue_ids, list) else 0,
+        "finding_count": packet.get("finding_count"),
+        "bridge_schema_version": bridge.get("schema_version") if isinstance(bridge, dict) else None,
+        "source_packet_sha256": source_hash if isinstance(source_hash, str) else None,
+    }
+
+
 def derive_factor_bridge_delivery_verified(delivery_entries, replicate_records):
     """Derive bridge delivery only from evidence-batch partitions and synthesis audits.
 
@@ -348,7 +390,12 @@ def derive_factor_bridge_delivery_verified(delivery_entries, replicate_records):
             if item.get("request_kind") == "final_cue_synthesis"
             and item.get("replicate") == replicate_id
         ]
-        if not batch_entries or len(synthesis_entries) != 1:
+        recovery_entries = [
+            item for item in delivery_entries
+            if item.get("request_kind") == "final_cue_synthesis_recovery"
+            and item.get("replicate") == replicate_id
+        ]
+        if not batch_entries or len(synthesis_entries) != 1 or len(recovery_entries) > 1:
             return False
         if any(
             item.get("request_succeeded") is not True
@@ -414,8 +461,25 @@ def derive_factor_bridge_delivery_verified(delivery_entries, replicate_records):
             or not isinstance(synthesis.get("prompt_sha256"), str)
             or len(synthesis.get("prompt_sha256")) != 64
             or synthesis.get("bridge_partition_coverage_verified") is not True
+            or synthesis.get("prompt_contains_complete_compact_packet") is not True
+            or synthesis.get("synthesis_output_validated") is not True
+            or synthesis.get("finish_reason") == "length"
         ):
             return False
+        if recovery_entries:
+            recovery = recovery_entries[0]
+            if (
+                recovery.get("request_succeeded") is not True
+                or recovery.get("partition_status") != "not_applicable"
+                or recovery.get("bridge_present_in_actual_prompt") is not True
+                or recovery.get("bridge_partition_coverage_verified") is not True
+                or recovery.get("prompt_contains_complete_compact_packet") is not True
+                or recovery.get("synthesis_output_validated") is not True
+                or recovery.get("finish_reason") == "length"
+                or not isinstance(recovery.get("prompt_sha256"), str)
+                or len(recovery.get("prompt_sha256")) != 64
+            ):
+                return False
     return True
 
 
@@ -1497,6 +1561,32 @@ def main():
                 },ensure_ascii=False),flush=True)
                 raise RuntimeError("NIM request blocked: complete factor evidence bridge partition coverage was not verified.")
             bridge_present=False
+        elif request_kind=="final_cue_synthesis_recovery":
+            recovery_contract=validate_scoped_synthesis_recovery_prompt(prompt)
+            batch_entries=[item for item in NIM_EVIDENCE_DELIVERY_AUDIT
+                           if item.get("request_kind")=="evidence_batch_analysis"
+                           and item.get("replicate")==current_replicate]
+            bridge_bearing=[item for item in batch_entries if int(item.get("bridge_atom_count") or 0)>0]
+            global_inventory_verified=bool(
+                batch_entries and bridge_bearing
+                and all(item.get("request_succeeded") is True
+                        and item.get("bridge_global_inventory_verified") is True
+                        and item.get("partition_status") in {"terminal","superseded"}
+                        for item in batch_entries)
+                and all(item.get("bridge_present_in_actual_prompt") is True
+                        and item.get("prompt_contains_exact_batch_payload") is True
+                        and isinstance(item.get("prompt_sha256"),str)
+                        and len(item.get("prompt_sha256"))==64
+                        for item in bridge_bearing)
+            )
+            if not recovery_contract.get("valid") or not global_inventory_verified:
+                raise RuntimeError(
+                    "NIM request blocked: scoped synthesis recovery failed its prompt or completed bridge-inventory preflight: "
+                    + json.dumps({"recovery":recovery_contract,"global_inventory_verified":global_inventory_verified},
+                                 ensure_ascii=False,separators=(",",":"))
+                )
+            bridge_present=True
+            bridge_partition_coverage_verified=True
         elif request_kind=="focused_required_factor_evidence":
             valid=("Focused context:" in str(prompt) and "Cue definitions to answer:" in str(prompt))
             if not valid:
@@ -1572,12 +1662,15 @@ def main():
             "source_packet_sha256":batch_info.get("source_packet_sha256"),
             "atom_count":len(batch_info.get("atoms") or []),
             "bridge_atom_count":bridge_atom_count,
-            "prompt_contains_complete_compact_packet":False,
+            "prompt_contains_complete_compact_packet":request_kind in {"final_cue_synthesis","final_cue_synthesis_recovery"},
             "image_bytes_sent":False,
             "partition_status":"attempted" if request_kind=="evidence_batch_analysis" else "not_applicable",
         }
         response=original_post_text(api_key,prompt,max_tokens,state,assets,request_kind=request_kind)
         audit_entry["request_succeeded"]=True
+        choice=(response.get("choices") or [{}])[0]
+        audit_entry["finish_reason"]=choice.get("finish_reason")
+        audit_entry["completion_tokens"]=(response.get("usage") or {}).get("completion_tokens")
         NIM_EVIDENCE_DELIVERY_AUDIT.append(audit_entry)
         return response
     adapter._post_text=audited_text_only_post
@@ -1598,6 +1691,13 @@ def main():
     original_request=review.request_nim
     def request_with_render_validation(request_key,state,assets):
         response=original_request(request_key,None,None)
+        # Reaching this point means the adapter parsed and validated the complete
+        # synthesis result, including any bounded recovery request.
+        for item in NIM_EVIDENCE_DELIVERY_AUDIT:
+            if item.get("replicate")==current_replicate and item.get("request_kind") in {
+                "final_cue_synthesis","final_cue_synthesis_recovery"
+            }:
+                item["synthesis_output_validated"]=True
         response["navigation_quality_assessment"]={
             "status":"evidence_attached",
             "assessment_scope":"diagnostic_only_not_a_new_scored_factor",
