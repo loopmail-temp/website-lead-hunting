@@ -2239,6 +2239,15 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         # Verify against the transformed packet partitioned above, not the untouched
         # compact audit packet (which intentionally differs after oversized-group expansion).
         assert_lossless_source_reconstruction(reconstructed, batch_source_packet)
+        def build_synthesis_prompt_with_bridge(synthesis_input, retry_focus, cue_prompt_fn):
+            enriched = dict(synthesis_input)
+            factor_evidence = CURRENT_PACKET.get("factor_evidence") or {}
+            bridge = factor_evidence.get("factor_evidence_bridge") if isinstance(factor_evidence, dict) else None
+            if not isinstance(bridge, dict) or bridge.get("schema_version") != "factor-evidence-bridge-v1":
+                raise ValueError("Final synthesis is missing the validated compact factor bridge.")
+            enriched["factor_evidence"] = {"factor_evidence_bridge": bridge}
+            return build_synthesis_prompt(enriched, retry_focus, cue_prompt_fn)
+
         preflight = run_exact_prompt_preflight(
             tokenizer=tokenizer, batches=batches, questions=questions,
             cue_ids=all_ids, source_packet_sha256=source_hash,
@@ -2248,7 +2257,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             batch_completion_tokens=EVIDENCE_BATCH_COMPLETION_TOKENS,
             synthesis_completion_tokens=FINAL_SYNTHESIS_COMPLETION_TOKENS,
             batch_prompt_builder=scoped_prompt_builder,
-            synthesis_prompt_builder=build_synthesis_prompt,
+            synthesis_prompt_builder=build_synthesis_prompt_with_bridge,
             messages_builder=build_text_only_messages,
             defer_synthesis=True,
         )
@@ -2571,7 +2580,7 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
 
         def synthesize(synthesis_input):
             retry_focus = CURRENT_PACKET.get("conditional_retry_focus_factors") or []
-            prompt = build_synthesis_prompt(synthesis_input, retry_focus, _cue_prompt)
+            prompt = build_synthesis_prompt_with_bridge(synthesis_input, retry_focus, _cue_prompt)
             prompt_tokens = count_chat_template_tokens(tokenizer, build_text_only_messages(prompt))
             total_request_tokens = prompt_tokens + FINAL_SYNTHESIS_COMPLETION_TOKENS
             if total_request_tokens > max_request_tokens:
