@@ -163,7 +163,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         dimensions = {
             "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"heading_count": 8}}]},
             "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_sizes_px": [14, 24]}}]},
-            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"control_count": 12}}]},
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"control_count": 12, "local_visual_review_sha256_matched": True}}]},
             "layout_conventions": {"status": "evidence_available", "observations": [{"measurements": {"viewport_width": 1440}}]},
         }
         replicate = {"replicate": 1, "factors": self.factors(),
@@ -982,6 +982,7 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         dimensions={
             "component_consistency":{"status":"evidence_available","observations":[
                 {"measurements":{"control_crop_dimensions_px":{"width":508,"height":200},
+                                  "local_visual_review_sha256_matched":True,
                                   "control_crop_perimeter_band_profile":{"left":{"transitions_ge_25_rgb":6}}}}
             ]},
             "typography":{"status":"evidence_available","observations":[{"measurements":{"font_size_sample_count":58}}]},
