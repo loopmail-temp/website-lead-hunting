@@ -2,6 +2,6 @@ Target business: Anderson Orchard
 Target URL: https://www.andersonorchard.com/
 Local design review: .github/reviews/anderson-orchard-local-design-review.json
 NIM model: nvidia/nemotron-3-ultra-550b-a55b
-Replicates: 1
+Replicates: 3
 Capture audit only: false
-# design-freshness-hash-bound-local-review-diagnostic-2027-01-02-v14
+# anderson-orchard-three-independent-baseline-replicates-v15
