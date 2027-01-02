@@ -1,0 +1,19 @@
+{
+  "schema_version": "local_design_visual_review_v1",
+  "reviewer": "ChatGPT visual inspection",
+  "reviewed_at": "2027-01-02",
+  "regions": [
+    {
+      "area": "desktop brand/logo",
+      "crop_sha256": "2c72da635d096886a8770c80b33883bde090ed7b56c4d2815266656e4dcb4870",
+      "review_id": "anderson-orchard-desktop-logo-2027-01-02",
+      "observation": "The exact crop visibly contains a hand-drawn orchard tree with green foliage, multiple red apples, a dark trunk and roots, and decorative black script reading “Anderson Orchard.” This is an ornamental illustrated brand mark, not a photograph or text-only wordmark."
+    },
+    {
+      "area": "mobile brand/logo",
+      "crop_sha256": "4531ecf24594493146387b16ea5e187fe42bfe825d6258d6f6cf34c1670dcb",
+      "review_id": "anderson-orchard-mobile-logo-2027-01-02",
+      "observation": "The exact crop visibly contains the same hand-drawn orchard tree with green foliage, multiple red apples, a dark trunk and roots, and decorative black script reading “Anderson Orchard.” This is an ornamental illustrated brand mark, not a photograph or text-only wordmark."
+    }
+  ]
+}
