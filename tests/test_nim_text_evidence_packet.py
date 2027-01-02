@@ -351,7 +351,7 @@ def test_nim_evidence_partition_reserves_full_completion_allowance():
     assert _evidence_batch_input_budget() == 126_976
     assert _evidence_batch_input_budget() + EVIDENCE_BATCH_COMPLETION_TOKENS == 131_072
     assert EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 1_024
-    assert _evidence_batch_input_budget() - EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 60_416
+    assert _evidence_batch_input_budget() - EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 125_952
 
 
 def test_nim_prompt_projection_preserves_structured_ocr_rubric_suffix():
