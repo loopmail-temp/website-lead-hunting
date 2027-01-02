@@ -320,6 +320,105 @@ def verify_expected_bridge_inventory_metadata(multicall_audit, expected_identiti
     )
 
 
+def derive_factor_bridge_delivery_verified(delivery_entries, replicate_records):
+    """Derive bridge delivery only from evidence-batch partitions and synthesis audits.
+
+    Focused-factor and repair requests have their own prompt/response contracts;
+    they are deliberately excluded from partition-manifest and atom-inventory checks.
+    """
+    if not isinstance(delivery_entries, list) or not isinstance(replicate_records, list):
+        return False
+    if not delivery_entries or not replicate_records:
+        return False
+    if any(item.get("image_bytes_sent") is not False for item in delivery_entries
+           if isinstance(item, dict)):
+        return False
+    if any(not isinstance(item, dict) for item in delivery_entries):
+        return False
+
+    for replicate in replicate_records:
+        replicate_id = replicate.get("replicate")
+        batch_entries = [
+            item for item in delivery_entries
+            if item.get("request_kind") == "evidence_batch_analysis"
+            and item.get("replicate") == replicate_id
+        ]
+        synthesis_entries = [
+            item for item in delivery_entries
+            if item.get("request_kind") == "final_cue_synthesis"
+            and item.get("replicate") == replicate_id
+        ]
+        if not batch_entries or len(synthesis_entries) != 1:
+            return False
+        if any(
+            item.get("request_succeeded") is not True
+            or item.get("partition_status") not in {"terminal", "superseded"}
+            or item.get("bridge_partition_coverage_verified") is not True
+            or not bridge_partition_local_delivery_verified(
+                item, "factor-evidence-bridge-v1", item.get("bridge_sha256")
+            )
+            for item in batch_entries
+        ):
+            return False
+
+        bridge_bearing = [item for item in batch_entries if item.get("bridge_atom_count", 0) > 0]
+        if not bridge_bearing:
+            return False
+        schema_versions = {item.get("bridge_schema_version") for item in bridge_bearing}
+        bridge_hashes = {item.get("bridge_sha256") for item in bridge_bearing}
+        if schema_versions != {"factor-evidence-bridge-v1"} or len(bridge_hashes) != 1:
+            return False
+        if any(
+            item.get("bridge_present_in_actual_prompt") is not True
+            or item.get("prompt_contains_exact_batch_payload") is not True
+            or not isinstance(item.get("prompt_sha256"), str)
+            or len(item.get("prompt_sha256")) != 64
+            for item in bridge_bearing
+        ):
+            return False
+
+        terminal_entries = [
+            item for item in batch_entries if item.get("partition_status") == "terminal"
+        ]
+        synthesis = synthesis_entries[0]
+        delivery_audit = replicate.get("evidence_delivery_audit") or {}
+        diagnostic = delivery_audit.get("coverage_diagnostic") or {}
+        expected_count = delivery_audit.get("expected_bridge_atom_count")
+        observed_count = sum(int(item.get("bridge_atom_count") or 0)
+                             for item in terminal_entries)
+        if (
+            not terminal_entries
+            or not isinstance(expected_count, int)
+            or expected_count <= 0
+            or observed_count != expected_count
+            or delivery_audit.get("bridge_atom_count") != expected_count
+            or delivery_audit.get("bridge_partition_coverage_verified") is not True
+            or delivery_audit.get("bridge_present_in_actual_prompt") is not True
+            or delivery_audit.get("bridge_schema_version") != "factor-evidence-bridge-v1"
+            or delivery_audit.get("bridge_sha256") != next(iter(bridge_hashes))
+            or diagnostic.get("verified") is not True
+            or diagnostic.get("expected_bridge_atom_count") != expected_count
+            or diagnostic.get("bridge_atom_count") != expected_count
+            or diagnostic.get("expected_bridge_atom_inventory_matches") is not True
+            or diagnostic.get("missing_expected_bridge_atom_count") != 0
+            or diagnostic.get("unexpected_bridge_atom_count") != 0
+            or diagnostic.get("duplicate_bridge_atom_identity_count") != 0
+        ):
+            return False
+
+        # Synthesis has a distinct prompt contract (batch findings + source hash);
+        # it must not be mistaken for a batch partition or required to repeat the bridge.
+        if (
+            synthesis.get("request_succeeded") is not True
+            or synthesis.get("partition_status") != "not_applicable"
+            or not isinstance(synthesis.get("prompt_sha256"), str)
+            or len(synthesis.get("prompt_sha256")) != 64
+            or synthesis.get("bridge_partition_coverage_verified") is not True
+        ):
+            return False
+    return True
+
+
 def verify_evidence_partition_coverage(entries, expected_count, expected_source_hash=None):
     """Boolean compatibility wrapper for complete, provenance-verified partition coverage."""
     return diagnose_evidence_partition_coverage(
@@ -2415,55 +2514,8 @@ def main():
         {str(item.get("model")) for item in identity_checked_replicates if item.get("model")}
         | {str(item.get("returned_model")) for item in REQUEST_LOG if item.get("returned_model")}
     )
-    bridge_batch_entries = [
-        item for item in NIM_EVIDENCE_DELIVERY_AUDIT
-        if item.get("request_kind") == "evidence_batch_analysis"
-    ]
-    bridge_synthesis_entries = [
-        item for item in NIM_EVIDENCE_DELIVERY_AUDIT
-        if item.get("request_kind") == "final_cue_synthesis"
-    ]
-    expected_bridge_schema_versions = {
-        item.get("bridge_schema_version") for item in bridge_batch_entries
-    }
-    expected_bridge_hashes = {
-        item.get("bridge_sha256") for item in bridge_batch_entries
-    }
-    bridge_bearing_entries = [
-        item for item in bridge_batch_entries if item.get("bridge_atom_count",0)>0
-    ]
-    request_level_bridge_verified = (
-        bool(bridge_batch_entries)
-        and bool(bridge_synthesis_entries)
-        and expected_bridge_schema_versions == {"factor-evidence-bridge-v1"}
-        and len(expected_bridge_hashes) == 1
-        and bool(next(iter(expected_bridge_hashes), None))
-        and all(item.get("image_bytes_sent") is False for item in NIM_EVIDENCE_DELIVERY_AUDIT)
-        and all(
-            item.get("bridge_present_in_actual_prompt") is True
-            and item.get("prompt_contains_exact_batch_payload") is True
-            and isinstance(item.get("prompt_sha256"),str)
-            and len(item.get("prompt_sha256"))==64
-            for item in bridge_bearing_entries
-        )
-        and all(item.get("bridge_partition_coverage_verified") is True for item in bridge_batch_entries)
-        and all(item.get("bridge_partition_coverage_verified") is True for item in bridge_synthesis_entries)
-        and all(
-            item.get("expected_bridge_atom_count") == sum(
-                int(entry.get("bridge_atom_count") or 0)
-                for entry in bridge_batch_entries
-                if entry.get("replicate") == item.get("replicate")
-                and entry.get("partition_status") == "terminal"
-            )
-            for item in identity_checked_replicates
-            if item.get("evidence_delivery_audit")
-        )
-    )
-    bridge_delivery_verified = (
-        request_level_bridge_verified
-        and all((item.get("evidence_delivery_audit") or {}).get("bridge_partition_coverage_verified") is True
-                and (item.get("evidence_delivery_audit") or {}).get("bridge_present_in_actual_prompt") is True
-                for item in identity_checked_replicates)
+    bridge_delivery_verified = derive_factor_bridge_delivery_verified(
+        NIM_EVIDENCE_DELIVERY_AUDIT, identity_checked_replicates
     )
     identity_ok=bool(returned_models) and all(MODEL_ALIAS.get(model,model)==MODEL for model in returned_models) and all(item.get("image_payloads_sent_to_nim") is False for item in identity_checked_replicates) and bridge_delivery_verified
     # Use the pinned fixed-factors-v25 scoring contract. OCR/DOM evidence
