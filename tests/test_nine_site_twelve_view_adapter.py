@@ -14,21 +14,63 @@ from nine_site_twelve_view_adapter import (
 
 
 
+class _FakeNavigationResponse:
+    def __init__(self, status=200, content_type="text/html; charset=utf-8",
+                 url="https://example.org/", navigation=True, resource_type="document",
+                 frame=None):
+        self.status = status
+        self.headers = {"content-type": content_type}
+        self.url = url
+        self.request = type("Request", (), {
+            "is_navigation_request": lambda self: navigation,
+            "resource_type": resource_type,
+        })()
+        self.frame = frame
+
+
 class _FakeNavigationPage:
     def __init__(self, outcomes):
         self.outcomes = list(outcomes)
         self.calls = []
         self.waits = []
+        self.main_frame = object()
+        self.url = "https://example.org/"
+        self.ready_state = "interactive"
+        self.has_document_element = True
+        self.has_body = True
+        self.response_frame = self.main_frame
 
     async def goto(self, url, *, wait_until, timeout):
         self.calls.append((url, wait_until, timeout))
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
+        if isinstance(outcome, dict):
+            self.ready_state = outcome.get("ready_state", self.ready_state)
+            self.has_document_element = outcome.get("has_document_element", self.has_document_element)
+            self.has_body = outcome.get("has_body", self.has_body)
+            response = outcome.get("response")
+            if response is None:
+                return None
+            response.frame = self.response_frame
+            return response
+        outcome.frame = self.response_frame
         return outcome
 
     async def wait_for_timeout(self, milliseconds):
         self.waits.append(milliseconds)
+
+    async def wait_for_function(self, expression, *, timeout):
+        if self.ready_state not in {"interactive", "complete"}:
+            raise TimeoutError("document never became interactive")
+
+    async def evaluate(self, expression):
+        return {
+            "ready_state": self.ready_state,
+            "has_document_element": self.has_document_element,
+            "has_body": self.has_body,
+            "title": "Example",
+        }
 
 
 def test_navigation_retries_transient_timeout_then_loads():
@@ -37,7 +79,7 @@ def test_navigation_retries_transient_timeout_then_loads():
     class TimeoutError(Exception):
         pass
 
-    page = _FakeNavigationPage([TimeoutError("temporary stall"), type("Response", (), {"status": 200})()])
+    page = _FakeNavigationPage([TimeoutError("temporary stall"), _FakeNavigationResponse()])
     result = asyncio.run(adapter.navigate_with_retries(page, "https://example.org/"))
     assert result["status"] == "loaded"
     assert result["attempt_count"] == 2
@@ -45,6 +87,72 @@ def test_navigation_retries_transient_timeout_then_loads():
     assert page.waits == [1500]
     assert result["attempts"][0]["outcome"] == "timeout"
     assert result["attempts"][1]["http_status"] == 200
+    assert result["completion_mode"] == "domcontentloaded"
+
+
+def test_navigation_uses_verified_commit_fallback_when_domcontentloaded_stalls():
+    import asyncio
+
+    page = _FakeNavigationPage([
+        TimeoutError("DCL 1"), TimeoutError("DCL 2"), TimeoutError("DCL 3"),
+        _FakeNavigationResponse(),
+    ])
+    result = asyncio.run(adapter.navigate_with_retries(
+        page, "https://example.org/", commit_timeout_ms=12000, readiness_timeout_ms=5000
+    ))
+    assert result["status"] == "loaded"
+    assert result["completion_mode"] == "verified_commit_and_interactive_dom"
+    assert [call[1] for call in page.calls] == [
+        "domcontentloaded", "domcontentloaded", "domcontentloaded", "commit"
+    ]
+    assert page.calls[-1][2] == 12000
+    assert result["attempts"][-1]["readiness"]["ready_state"] == "interactive"
+
+
+def test_navigation_commit_fallback_rejects_http_error_and_non_html():
+    import asyncio
+    import pytest
+
+    for response in (
+        _FakeNavigationResponse(status=503),
+        _FakeNavigationResponse(content_type="image/png"),
+    ):
+        page = _FakeNavigationPage([
+            TimeoutError("DCL 1"), TimeoutError("DCL 2"), TimeoutError("DCL 3"), response
+        ])
+        with pytest.raises(RuntimeError, match="verified-commit fallback"):
+            asyncio.run(adapter.navigate_with_retries(page, "https://example.org/"))
+
+
+def test_navigation_commit_fallback_rejects_non_document_response():
+    import asyncio
+    import pytest
+
+    response = _FakeNavigationResponse(navigation=False, resource_type="xhr")
+    page = _FakeNavigationPage([
+        TimeoutError("DCL 1"), TimeoutError("DCL 2"), TimeoutError("DCL 3"), response
+    ])
+    with pytest.raises(RuntimeError, match="verified-commit fallback"):
+        asyncio.run(adapter.navigate_with_retries(page, "https://example.org/"))
+
+
+def test_navigation_commit_fallback_rejects_unparsed_or_incomplete_document():
+    import asyncio
+    import pytest
+
+    unparsed = _FakeNavigationPage([
+        TimeoutError("DCL 1"), TimeoutError("DCL 2"), TimeoutError("DCL 3"),
+        {"response": _FakeNavigationResponse(), "ready_state": "loading"},
+    ])
+    with pytest.raises(RuntimeError, match="verified-commit fallback"):
+        asyncio.run(adapter.navigate_with_retries(unparsed, "https://example.org/"))
+
+    incomplete = _FakeNavigationPage([
+        TimeoutError("DCL 1"), TimeoutError("DCL 2"), TimeoutError("DCL 3"),
+        {"response": _FakeNavigationResponse(), "has_body": False},
+    ])
+    with pytest.raises(RuntimeError, match="verified-commit fallback"):
+        asyncio.run(adapter.navigate_with_retries(incomplete, "https://example.org/"))
 
 
 def test_navigation_fails_closed_after_bounded_timeout_retries():
