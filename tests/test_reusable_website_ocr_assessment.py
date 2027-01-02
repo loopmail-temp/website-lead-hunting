@@ -266,12 +266,30 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
             "batch_manifest_present": False, "evidence_provenance_verified": False,
             "request_succeeded": True, "image_bytes_sent": False,
             "partition_status": "not_applicable", "bridge_atom_count": 0,
+            "bridge_schema_version": "factor-evidence-bridge-v1",
+            "bridge_sha256": bridge_sha,
+            "bridge_present_in_actual_prompt": True,
+            "bridge_partition_coverage_verified": True,
+            "prompt_contains_complete_compact_packet": True,
+            "synthesis_output_validated": True,
+            "finish_reason": "length",
+            "prompt_sha256": "d" * 64,
+        })
+        # A scoped synthesis recovery has no partition manifest; it is accepted
+        # only because the 37 terminal partitions already verified globally.
+        delivery_entries.append({
+            "request_kind": "final_cue_synthesis_recovery", "replicate": 1,
+            "batch_manifest_present": False, "evidence_provenance_verified": False,
+            "request_succeeded": True, "image_bytes_sent": False,
+            "partition_status": "not_applicable", "bridge_atom_count": 0,
+            "bridge_schema_version": "factor-evidence-bridge-v1",
+            "bridge_sha256": bridge_sha,
             "bridge_present_in_actual_prompt": True,
             "bridge_partition_coverage_verified": True,
             "prompt_contains_complete_compact_packet": True,
             "synthesis_output_validated": True,
             "finish_reason": "stop",
-            "prompt_sha256": "d" * 64,
+            "prompt_sha256": "e" * 64,
         })
         delivery_entries.append(focused)
 
