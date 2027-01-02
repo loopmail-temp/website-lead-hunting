@@ -146,10 +146,8 @@ def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
             for area, names in aliases.items():
                 if any(name in label for name in names):
                     found.add(area)
-        norm = note.casefold()
-        for area, names in aliases.items():
-            if any(re.search(r"(?<![a-z0-9_])" + re.escape(name) + r"(?![a-z0-9_])", norm) for name in names):
-                found.add(area)
+        # Only explicit Area/Areas tags establish page-region provenance.
+        # Do not infer an area from incidental words elsewhere in the explanation.
         tagged = bool(re.search(r"\bMeasurement\s*:", note, re.I))
         dim = dims.get(dimension) or {}
         observations = [item for item in dim.get("observations") or []
@@ -159,6 +157,16 @@ def _design_evidence_validation(cue_answers, cue_evidence, derived_signals):
                     if any(token in " ".join(str(key).casefold() for key in item["measurements"]) for token in tokens)]
         strong = _dated_indicator_families(note) if side == "dated" else []
         weak = _weak_dated_corroborators(note, dimension) if side == "dated" else []
+        # An illustrated-logo claim is eligible only when the exact captured
+        # crop has a hash-matched local visual review. A generic caption such
+        # as "an image of an orchard logo" is not proof of ornamental styling.
+        if "ornamental_illustrated_branding" in strong:
+            review_matched = any(
+                item.get("measurements", {}).get("local_visual_review_sha256_matched") is True
+                for item in observations
+            )
+            if not review_matched:
+                strong = [family for family in strong if family != "ornamental_illustrated_branding"]
         indicator_ok = (_modern_visual_indicator(cue, dimension, note) if side == "modern" else bool(strong or weak))
         failed_requirements = []
         if not area_labels:
