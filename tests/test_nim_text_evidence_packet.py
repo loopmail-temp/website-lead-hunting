@@ -238,7 +238,7 @@ def test_design_freshness_consistency_check_accepts_aligned_dated_judgment():
 
 def test_evidence_batch_uses_compact_completion_budget_in_preflight():
     assert EVIDENCE_BATCH_COMPLETION_TOKENS == 4_096
-    assert EVIDENCE_BATCH_MAX_PROMPT_TOKENS == 65_536
+    assert EVIDENCE_BATCH_MAX_PROMPT_TOKENS == 131_072
     assert _estimate_evidence_batch_prompt_tokens("prompt", lambda _: 18_650) == 22_746
 
 
@@ -348,7 +348,7 @@ def test_nim_evidence_partition_reserves_full_completion_allowance():
     )
 
     assert EVIDENCE_BATCH_COMPLETION_TOKENS == 4_096
-    assert _evidence_batch_input_budget() == 61_440
+    assert _evidence_batch_input_budget() == 126_976
     assert _evidence_batch_input_budget() + EVIDENCE_BATCH_COMPLETION_TOKENS == 65_536
     assert EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 1_024
     assert _evidence_batch_input_budget() - EVIDENCE_BATCH_RESERVED_PROMPT_TOKENS == 60_416
