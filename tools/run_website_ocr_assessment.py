@@ -462,6 +462,7 @@ def derive_factor_bridge_delivery_verified(delivery_entries, replicate_records):
             or len(synthesis.get("prompt_sha256")) != 64
             or synthesis.get("bridge_partition_coverage_verified") is not True
             or synthesis.get("prompt_contains_complete_compact_packet") is not True
+            or synthesis.get("bridge_present_in_actual_prompt") is not True
             or synthesis.get("synthesis_output_validated") is not True
             or (synthesis.get("finish_reason") == "length" and not recovery_entries)
         ):
@@ -1560,7 +1561,9 @@ def main():
                     "diagnostic":bridge_coverage_diagnostic,
                 },ensure_ascii=False),flush=True)
                 raise RuntimeError("NIM request blocked: complete factor evidence bridge partition coverage was not verified.")
-            bridge_present=False
+            bridge_present=bool(bridge_serialized and bridge_serialized in str(prompt))
+            if not bridge_present:
+                raise RuntimeError("NIM request blocked: final synthesis prompt omitted the validated compact factor bridge.")
         elif request_kind=="final_cue_synthesis_recovery":
             recovery_contract=validate_scoped_synthesis_recovery_prompt(prompt)
             batch_entries=[item for item in NIM_EVIDENCE_DELIVERY_AUDIT
