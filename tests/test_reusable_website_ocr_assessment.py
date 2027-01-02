@@ -45,6 +45,9 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
     def test_final_synthesis_uses_16384_completion_budget_and_preflights_it(self):
         adapter = (ROOT / "tools" / "nim_text_evidence_adapter.py").read_text(encoding="utf-8")
         self.assertIn("FINAL_SYNTHESIS_COMPLETION_TOKENS = 16_384", adapter)
+        self.assertIn("EVIDENCE_BATCH_MAX_PROMPT_TOKENS = 131_072", adapter)
+        # Latest observed synthesis request: 76,773 prompt + 16,384 completion.
+        self.assertLessEqual(76_773 + 16_384, 131_072)
         self.assertIn("synthesis_completion_tokens=FINAL_SYNTHESIS_COMPLETION_TOKENS", adapter)
         self.assertIn("prompt_tokens + FINAL_SYNTHESIS_COMPLETION_TOKENS", adapter)
         self.assertIn("api_key, prompt, FINAL_SYNTHESIS_COMPLETION_TOKENS, request_kind=\"final_cue_synthesis\"", adapter)
