@@ -2241,7 +2241,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
         assert_lossless_source_reconstruction(reconstructed, batch_source_packet)
         def build_synthesis_prompt_with_bridge(synthesis_input, retry_focus, cue_prompt_fn):
             enriched = dict(synthesis_input)
-            factor_evidence = CURRENT_PACKET.get("factor_evidence") or {}
+            resolved_current_packet = resolve_evidence_references(CURRENT_PACKET)
+            factor_evidence = resolved_current_packet.get("factor_evidence") or {}
             bridge = factor_evidence.get("factor_evidence_bridge") if isinstance(factor_evidence, dict) else None
             if not isinstance(bridge, dict) or bridge.get("schema_version") != "factor-evidence-bridge-v1":
                 raise ValueError("Final synthesis is missing the validated compact factor bridge.")
@@ -2634,7 +2635,8 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
             scoped["scoped_recovery"] = True
             # Recovery keeps the complete compact bridge contract alongside the
             # cue-filtered batch findings; it is not a partition-local request.
-            factor_evidence = CURRENT_PACKET.get("factor_evidence") or {}
+            resolved_current_packet = resolve_evidence_references(CURRENT_PACKET)
+            factor_evidence = resolved_current_packet.get("factor_evidence") or {}
             bridge = factor_evidence.get("factor_evidence_bridge") if isinstance(factor_evidence, dict) else None
             if not isinstance(bridge, dict) or bridge.get("schema_version") != "factor-evidence-bridge-v1":
                 raise ValueError("Synthesis recovery is missing the validated compact factor bridge.")
@@ -2719,7 +2721,14 @@ def install_text_only_nim(packet: dict, audit: dict, api_key: str) -> None:
                     if item.get("request_kind") == "evidence_batch_analysis"
                 ),
                 "initial_logical_batch_count": pipeline["batch_count"],
-                "synthesis_call_count": 1,
+                "synthesis_call_count": sum(
+                    1 for item in request_audit
+                    if item.get("request_kind") in {"final_cue_synthesis", "final_cue_synthesis_recovery"}
+                ),
+                "synthesis_recovery_call_count": sum(
+                    1 for item in request_audit
+                    if item.get("request_kind") == "final_cue_synthesis_recovery"
+                ),
                 "request_count": len(request_audit),
                 "requests": request_audit,
                 "image_payloads_sent": False,
