@@ -322,7 +322,7 @@ def verify_expected_bridge_inventory_metadata(multicall_audit, expected_identiti
 
 def validate_scoped_synthesis_recovery_prompt(prompt):
     """Validate the bounded synthesis-recovery contract without treating it as a partition."""
-    marker = "EVIDENCE PACKET:\\n"
+    marker = "EVIDENCE PACKET:\n"
     prompt = str(prompt or "")
     if marker not in prompt:
         return {"valid": False, "reason": "missing_evidence_packet"}
@@ -463,7 +463,7 @@ def derive_factor_bridge_delivery_verified(delivery_entries, replicate_records):
             or synthesis.get("bridge_partition_coverage_verified") is not True
             or synthesis.get("prompt_contains_complete_compact_packet") is not True
             or synthesis.get("synthesis_output_validated") is not True
-            or synthesis.get("finish_reason") == "length"
+            or (synthesis.get("finish_reason") == "length" and not recovery_entries)
         ):
             return False
         if recovery_entries:
