@@ -155,6 +155,49 @@ class ReusableWebsiteAssessmentTests(unittest.TestCase):
         self.assertIn('payload,_=text_only_post(nim_api_key', source)
         self.assertIn('args.output=args.output/"report.json"', source)
 
+    def test_bridge_inventory_63_vs_58_keeps_zero_atom_partitions_locally_valid(self):
+        from run_website_ocr_assessment import (
+            bridge_partition_local_delivery_verified,
+            diagnose_evidence_partition_coverage,
+        )
+        expected = [f"bridge-atom-{index:02d}" for index in range(63)]
+        allocations = {31: 4, 32: 1, 33: 9, 34: 32, 35: 12}
+        entries = []
+        cursor = 0
+        for batch_index in range(37):
+            count = allocations.get(batch_index, 0)
+            identities = expected[cursor:cursor + count]
+            cursor += count
+            entries.append({
+                "batch_index": batch_index, "batch_count": 37,
+                "sub_batch_path": [], "source_packet_sha256": "a" * 64,
+                "batch_manifest_present": True, "evidence_provenance_verified": True,
+                "request_succeeded": True, "image_bytes_sent": False,
+                "partition_status": "terminal", "bridge_atom_count": len(identities),
+                "bridge_atom_paths": identities,
+                "bridge_schema_version": "factor-evidence-bridge-v1" if identities else None,
+                "bridge_sha256": "b" * 64 if identities else None,
+                "bridge_present_in_actual_prompt": bool(identities),
+                "prompt_contains_exact_batch_payload": True,
+                "prompt_sha256": f"{batch_index:064x}",
+            })
+        self.assertEqual(cursor, 58)
+        for item in entries:
+            self.assertTrue(bridge_partition_local_delivery_verified(
+                item, "factor-evidence-bridge-v1", "b" * 64
+            ), item)
+        diagnostic = diagnose_evidence_partition_coverage(
+            entries, 37, "a" * 64,
+            expected_bridge_atom_identities=expected,
+            expected_bridge_schema_version="factor-evidence-bridge-v1",
+            expected_bridge_sha256="b" * 64,
+        )
+        self.assertFalse(diagnostic["verified"])
+        self.assertIn("factor_bridge_atom_inventory_mismatch", diagnostic["failures"])
+        self.assertEqual(diagnostic["expected_bridge_atom_count"], 63)
+        self.assertEqual(diagnostic["bridge_atom_count"], 58)
+        self.assertEqual(diagnostic["missing_expected_bridge_atom_count"], 5)
+
     def test_exact_factor_bridge_inventory_is_delivered_once_across_all_37_partitions(self):
         from run_website_ocr_assessment import (
             diagnose_evidence_partition_coverage,
