@@ -44,7 +44,9 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         focused = (root / "tools" / "run_website_ocr_assessment.py").read_text(encoding="utf-8")
         self.assertIn("Coherent counts, ratios, palettes, and control styles", rubric)
         self.assertIn("variable font/axes", rubric)
-        self.assertIn("Area or Areas tags must identify page regions actually present in the packet", focused)
+        self.assertIn("Area or Areas tags must identify actual page regions, not design dimensions", focused)
+        self.assertIn("local_visual_review_sha256_matched=true", focused)
+        self.assertIn("generic caption", focused)
         self.assertIn("If no listed pattern is directly supported", focused)
 
     def test_clean_design_can_pass_with_six_dimension_modern_evidence(self):
@@ -173,6 +175,78 @@ class EvidenceAwareScoringTests(unittest.TestCase):
         self.assertEqual(design["evidence_gate"]["reconciliation"]["dated_status"], "sufficient")
         self.assertEqual(design["evidence_gate"]["reconciliation"]["dated_named_areas"],
                          ["header_navigation", "hero"])
+
+    def test_illustrated_logo_requires_hash_matched_exact_crop_review(self):
+        cues = {"dated_graphics_desktop": "yes"}
+        evidence = {
+            "dated_graphics_desktop": (
+                "Ornamental illustrated logo visible. Area: desktop brand/logo; "
+                "Measurement: exact crop 134x125px; local visual review: no hash-matched review."
+            )
+        }
+        dimensions = {
+            "component_consistency": {"status": "evidence_available", "observations": [{
+                "measurements": {"control_count": 12, "local_visual_review_sha256_matched": False}
+            }]},
+            "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"heading_count": 8}}]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_sizes_px": [14, 24]}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [{"measurements": {"viewport_width": 1440}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "moderate"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "uncertain")
+        self.assertEqual(design["evidence_gate"]["reason"], "dated_design_claim_not_grounded")
+        rejected = design["evidence_gate"]["reconciliation"]["rejected_cues"][0]
+        self.assertIn("missing_dated_visual_indicator", rejected["failed_requirements"])
+
+    def test_illustrated_logo_passes_only_with_hash_matched_exact_crop_review(self):
+        cues = {"dated_graphics_desktop": "yes"}
+        evidence = {
+            "dated_graphics_desktop": (
+                "Hash-matched local visual review confirms an ornamental illustrated logo. "
+                "Area: desktop brand/logo; Measurement: exact crop 134x125px; "
+                "ornamental illustrated logo confirmed by exact-crop review."
+            )
+        }
+        dimensions = {
+            "component_consistency": {"status": "evidence_available", "observations": [{
+                "measurements": {"control_count": 12, "local_visual_review_sha256_matched": True}
+            }]},
+            "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"heading_count": 8}}]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_sizes_px": [14, 24]}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [{"measurements": {"viewport_width": 1440}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "moderate"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        design = replicate["factors"]["design_freshness"]
+        self.assertEqual(design["state"], "assessed")
+        self.assertEqual(design["evidence_gate"]["reconciliation"]["dated_status"], "sufficient")
+        self.assertEqual(design["evidence_gate"]["reconciliation"]["dated_named_areas"], ["header_navigation"])
+
+    def test_design_dimension_is_not_accepted_as_a_named_page_area(self):
+        cues = {"dated_graphics_desktop": "yes"}
+        evidence = {
+            "dated_graphics_desktop": (
+                "Ornamental illustrated logo visible. Area: typography; Measurement: exact crop 134x125px."
+            )
+        }
+        dimensions = {
+            "component_consistency": {"status": "evidence_available", "observations": [{"measurements": {"control_count": 12, "local_visual_review_sha256_matched": True}}]},
+            "visual_hierarchy_composition": {"status": "evidence_available", "observations": [{"measurements": {"heading_count": 8}}]},
+            "typography": {"status": "evidence_available", "observations": [{"measurements": {"font_sizes_px": [14, 24]}}]},
+            "layout_conventions": {"status": "evidence_available", "observations": [{"measurements": {"viewport_width": 1440}}]},
+        }
+        replicate = {"replicate": 1, "factors": self.factors(),
+                     "cue_answers": cues, "cue_evidence": evidence}
+        replicate["factors"]["design_freshness"]["severity"] = "moderate"
+        apply_evidence_gates([replicate], {"design_freshness_evidence": {"dimensions": dimensions}})
+        rejected = replicate["factors"]["design_freshness"]["evidence_gate"]["reconciliation"]["rejected_cues"][0]
+        self.assertIn("unrecognized_named_area", rejected["failed_requirements"])
 
     def test_clean_hero_requires_current_run_desktop_mobile_caption_ocr_and_context(self):
         desktop_caption = "a pool with a stone patio and stonework"
