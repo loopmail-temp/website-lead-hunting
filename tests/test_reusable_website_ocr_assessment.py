@@ -2,6 +2,7 @@ import ast
 import unittest
 from pathlib import Path
 from run_website_ocr_assessment import (
+    audit_text_only_post_result,
     set_partition_audit_status,
     validate_scoped_synthesis_recovery_prompt,
 )
@@ -10,6 +11,37 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "tools" / "run_website_ocr_assessment.py"
 
 class ReusableWebsiteAssessmentTests(unittest.TestCase):
+    def test_text_only_transport_tuple_is_unpacked_before_audit(self):
+        payload = {
+            "model": "nvidia/nemotron-3-ultra-550b-a55b",
+            "choices": [{"finish_reason": "stop"}],
+            "usage": {"completion_tokens": 912},
+        }
+        response_text = '{"observations":[]}'
+        audit_entry = {"request_kind": "evidence_batch_analysis", "replicate": 1}
+        audit_entries = []
+
+        result = audit_text_only_post_result(
+            (payload, response_text), audit_entry, audit_entries
+        )
+
+        self.assertIsInstance(result, tuple)
+        self.assertIs(result[0], payload)
+        self.assertEqual(result[1], response_text)
+        self.assertEqual(audit_entry["request_succeeded"], True)
+        self.assertEqual(audit_entry["finish_reason"], "stop")
+        self.assertEqual(audit_entry["completion_tokens"], 912)
+        self.assertEqual(audit_entries, [audit_entry])
+
+    def test_text_only_transport_audit_rejects_malformed_return_contract(self):
+        audit_entry = {"request_kind": "evidence_batch_analysis"}
+        audit_entries = []
+        with self.assertRaisesRegex(TypeError, r"must return \(payload, response_text\)"):
+            audit_text_only_post_result(
+                {"choices": []}, audit_entry, audit_entries
+            )
+        self.assertEqual(audit_entries, [])
+        self.assertNotIn("request_succeeded", audit_entry)
     def test_final_synthesis_uses_16384_completion_budget_and_preflights_it(self):
         adapter = (ROOT / "tools" / "nim_text_evidence_adapter.py").read_text(encoding="utf-8")
         self.assertIn("FINAL_SYNTHESIS_COMPLETION_TOKENS = 16_384", adapter)
